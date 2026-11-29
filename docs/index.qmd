@@ -1,0 +1,25 @@
+---
+title: "Supervisório: Compressor de Ar"
+---
+
+Sistema supervisório desenvolvido em Python para monitoramento em tempo real, controle por histerese e registro
+histórico de operação de um compressor de ar industrial.
+
+## Visão Geral
+
+A aplicação realiza a aquisição cíclica de variáveis analógicas e digitais via rede industrial, gerencia os estados
+operacionais do equipamento e armazena tanto eventos discretos quanto séries temporais para análise posterior.
+
+- **Interface Gráfica:** `KivyMD`
+- **Comunicação Industrial:** `Modbus TCP`
+- **Controle:** Máquina de estados com atuação automática por histerese de pressão ($P_{\min}$ / $P_{\max}$) e tratamento de falhas
+- **Persistência:** `SQLite` via `SQLAlchemy`
+
+Os dados do compressor do laboratório da UFJF são os seguintes:
+- IP: `10.15.30.182`
+- Porta: `502`
+
+## Documentação Técnica
+
+* [**Arquitetura e Organização do Código**](architecture.qmd): Diagramas de camadas, relações entre componentes,
+  máquina de estados e modelagem do banco de dados.
