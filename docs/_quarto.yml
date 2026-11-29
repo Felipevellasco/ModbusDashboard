@@ -1,0 +1,26 @@
+project:
+  type: website
+  output-dir: .website
+
+website:
+  title: "Supervisório: Compressor de Ar"
+  search: true
+  navbar:
+    left:
+      - href: index.qmd
+        text: Visão Geral
+      - href: architecture.qmd
+        text: Arquitetura
+      # - href: maquina-estados.qmd
+      #   text: Máquina de Estados
+      # - href: persistencia.qmd
+      #   text: Banco de Dados
+
+format:
+  html:
+    theme: darkly
+    respect-user-color-scheme: true
+    toc: true
+    lightbox: true
+    mermaid:
+      theme: dark

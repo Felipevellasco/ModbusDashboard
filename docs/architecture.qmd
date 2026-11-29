@@ -1,0 +1,222 @@
+---
+title: "Organização do código"
+---
+
+# Arquitetura do sistema
+
+```{mermaid}
+flowchart TB
+
+    subgraph Presentation["Presentation Layer"]
+        KivyMD["KivyMD (.kv)"]
+        KivyUI["KivyUI (ViewModel)"]
+    end
+
+    subgraph ApplicationLayer["Application Layer"]
+        AppCore["Application (Timer 1s + Business Logic)"]
+    end
+
+    subgraph Equipment["Equipment Layer"]
+        EquipmentService["EquipmentService (Request Queue)"]
+    end
+
+    subgraph Communication["Communication Layer"]
+        ModbusTCP["ModbusWorker (ITransport)"]
+    end
+
+    subgraph Persistence["Persistence Layer"]
+        PersistenceService["PersistenceService (SQLWorker)"]
+        ORMModels["ORM Models (Measurement / Operation)"]
+        SQLAlchemy["SQLAlchemy"]
+        DB[("SQLite (WAL)")]
+    end
+
+    Compressor[("Compressor")]
+
+    KivyMD <--> KivyUI
+    KivyUI -->|"Callbacks de ação"| AppCore
+    AppCore -->|"update(dados)"| KivyUI
+
+    AppCore -->|"enqueue(req, callback)"| EquipmentService
+    AppCore -->|"save(ORM)"| PersistenceService
+
+    EquipmentService --> ModbusTCP
+    ModbusTCP <--> Compressor
+
+    PersistenceService --> ORMModels
+    ORMModels --> SQLAlchemy
+    SQLAlchemy <--> DB
+```
+
+# Relação entre componentes
+
+```{mermaid}
+%%| column: page
+
+classDiagram-v2
+
+class KivyUI {
+    -Application app
+    +pressao_bar : NumericProperty
+    +temperatura_c : NumericProperty
+    +ligado : BooleanProperty
+    +update(readings: list~RegisterReading~)
+    -on_button_toggle()
+}
+
+class Application {
+    -EquipmentService equipment
+    -PersistenceService persistence
+    -KivyUI ui
+    -poll_timer : Thread
+    +start()
+    +stop()
+    +toggle_compressor()
+    -on_poll_tick()
+    -on_registers_received(readings: list~RegisterReading~, err: Exception)
+}
+
+class PersistenceService {
+    -SQLWorker worker
+    +saveOperation(op: Operation)
+    +saveState(m: Measurement)
+    +getOperations() list~Operation~
+    +getStates() list~Measurement~
+}
+
+class Measurement {
+    <<ORM>>
+    +id : int
+    +timestamp : datetime
+    +temp_compressor : float
+    +temp_motor : float
+}
+
+class Operation {
+    <<ORM>>
+    +id : int
+    +timestamp : datetime
+    +state_compressor : bool
+    +event_type : str
+}
+
+class SQLWorker
+
+class ITransport {
+    <<interface>>
+}
+
+class ModbusWorker
+
+class EquipmentService {
+    -ITransport worker
+    -request_queue : Queue~EquipmentRequest~
+    -worker_thread : Thread
+    +enqueue(req: EquipmentRequest)
+    +read_all() list~RegisterReading~
+    +write_register(reg: CompressorReg, val: Any) bool
+    -process_queue()
+}
+
+class EquipmentRequest {
+    +action : Callable
+    +callback : Callable
+}
+
+class RegisterReading {
+    +reg : CompressorReg
+    +value : Any
+}
+
+class CompressorReg {
+    <<enumeration>>
+    STATE_COMPRESSOR
+    STATE_TANK
+    STATE_OIL
+    TEMP_COMPRESSOR
+    TEMP_MOTOR
+    ...
+}
+
+
+ITransport <|.. ModbusWorker : Implementa
+
+Application o-- KivyUI : Atualiza via update()
+KivyUI o-- Application : Chama lógica de negócio
+
+Application *-- EquipmentService : Compõe
+Application *-- PersistenceService : Compõe
+Application ..> RegisterReading : Processa lista
+Application ..> Measurement : Instancia ORM
+Application ..> Operation : Instancia ORM
+EquipmentService *-- ITransport : Gerencia
+EquipmentService o-- EquipmentRequest : Enfileira
+EquipmentService ..> CompressorReg : Consulta
+EquipmentService ..> RegisterReading : Produz
+PersistenceService *-- SQLWorker : Compõe
+PersistenceService ..> Measurement : Persiste
+PersistenceService ..> Operation : Persiste
+
+note for CompressorReg "Convenção:<br>[TIPO]_[SPEC]"
+```
+
+As callbacks internas referentes aos widgets da interface gráfica foram omitidas para manter o foco nos fluxos principais de dados e controle entre as camadas.
+
+# Máquina de estados
+
+É necessária uma máquina de estados na classe `Application` para controlar os estados do compressor. Duas implementações são possíveis:
+
+1. **Máquina de estados com `match` e `case`:** simples e efetiva, ideal para o escopo atual com poucos estados.
+2. Máquina de estados utilizando polimorfismo (Padrão *State*): mais verbosa inicialmente, porém facilita a extensão e isola as regras de transição de cada estado.
+
+```{mermaid}
+stateDiagram-v2
+
+    [*] --> DISABLED
+
+    DISABLED --> OFF: Ativa histerese
+
+    OFF --> ON: Pressure <= P_min
+    ON --> OFF: Pressure >= P_max
+
+    OFF --> DISABLED: Desliga histerese
+    ON --> DISABLED: Desliga histerese
+
+    DISABLED --> FAULT: Falha crítica
+    OFF --> FAULT: Falha crítica
+    ON --> FAULT: Falha crítica
+
+    FAULT --> DISABLED: Recuperação de falha
+```
+
+# Armazenamento de dados
+
+Serão utilizadas as bibliotecas `SQLAlchemy` e `SQLite` para armazenar eventos observados e uma série de medições da
+planta ao longo do tempo.
+
+## Eventos e operações recentes
+
+Esta tabela será preenchida apenas sob demanda (em mudanças de estado ou ocorrência de falhas, por exemplo).
+
+| Coluna | Tipo | Papel |
+| :--- | :--- | :--- |
+| `id` | `Integer` (PK) | Chave primária auto-incrementada |
+| `timestamp` | `DateTime` | Momento em que o evento ocorreu |
+| `category` | `Enum` | Tipo do registro (`STATE_CHANGE`, `SYSTEM_LOG`, `FAULT`) |
+| `register_id` | `Integer` (Nullable) | Endereço/ID do registrador alterado (`NULL` para logs gerais do sistema) |
+| `new_value` | `String` (Nullable) | Novo valor observado (ex.: `OFF -> ON`) |
+| `message` | `String` (Nullable) | Descrição textual (ex.: `"Conexão à planta perdida"`) |
+
+## Histórico de estados
+
+Esta tabela é preenchida com uma entrada a cada segundo de funcionamento, proporcionando uma base de dados que pode ser
+usada para a análise gráfica do estado do sistema.
+
+| Dado | Nome da coluna | Descrição |
+| :--- | :--- | :--- |
+| $V_{RS,ST,TR}$ | `v_rs`, `v_st`, `v_tr` | Tensões de linha trifásicas da alimentação |
+| $T_{RS,ST,TR, C}$ | `t_rs`, `t_st`, `t_tr`, `t_chassis` | Tensões de linha trifásicas da alimentação e do chassi |
+| $F_{in}$ | `freq_in` | Frequência da rede de alimentação ($\text{Hz}$) |
+| $P_{tank}$ | `pressure_tank` | Pressão do tanque de armazenamento de ar ($\text{bar}$) |
+| $\text{Compressor state}$ | `compressor_on` | Estado operacional do motor (ligado/desligado) |
+| $\text{Demand}$ | `air_demand` | Demanda atual de ar do sistema |
