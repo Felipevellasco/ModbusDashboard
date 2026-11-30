@@ -1,0 +1,927 @@
+#:import dp kivy.metrics.dp
+#:import T src.ui.theme
+#:import NoTransition kivy.uix.screenmanager.NoTransition
+#:import Factory kivy.factory.Factory
+
+# ====================================================================== #
+# Estilos base (ISA-101: neutro, texto escuro, destaque só em anormalidade)
+# ====================================================================== #
+<Btn@Button>:
+    background_normal: ''
+    background_down: ''
+    background_disabled_normal: ''
+    background_color: (0.62, 0.62, 0.62, 1) if self.state == 'normal' else (0.40, 0.40, 0.40, 1)
+    disabled_color: 0.45, 0.45, 0.45, 1
+    color: 0.05, 0.05, 0.05, 1
+    bold: True
+    font_size: '13sp'
+    canvas.after:
+        Color:
+            rgba: T.BORDER
+        Line:
+            rectangle: (*self.pos, *self.size)
+
+<TBtn@ToggleButton>:
+    background_normal: ''
+    background_down: ''
+    background_disabled_normal: ''
+    background_disabled_down: ''
+    background_color: (0.62, 0.62, 0.62, 1) if self.state == 'normal' else (0.25, 0.25, 0.25, 1)
+    color: (0.05, 0.05, 0.05, 1) if self.state == 'normal' else (1, 1, 1, 1)
+    disabled_color: 0.45, 0.45, 0.45, 1
+    bold: True
+    font_size: '13sp'
+    allow_no_selection: False
+    canvas.after:
+        Color:
+            rgba: T.BORDER
+        Line:
+            rectangle: (*self.pos, *self.size)
+
+<Txt@Label>:
+    color: T.TEXT
+    font_size: '13sp'
+    halign: 'left'
+    valign: 'middle'
+    text_size: self.size
+
+<H@Label>:
+    color: T.TEXT
+    bold: True
+    font_size: '14sp'
+    size_hint_y: None
+    height: dp(26)
+    halign: 'left'
+    valign: 'middle'
+    text_size: self.size
+    canvas.before:
+        Color:
+            rgba: T.PANEL_DARK
+        Rectangle:
+            pos: self.x - dp(6), self.y
+            size: self.width + dp(12), self.height
+
+<Panel@BoxLayout>:
+    orientation: 'vertical'
+    padding: dp(6)
+    spacing: dp(4)
+    canvas.before:
+        Color:
+            rgba: T.PANEL
+        Rectangle:
+            pos: self.pos
+            size: self.size
+        Color:
+            rgba: T.BORDER
+        Line:
+            rectangle: (*self.pos, *self.size)
+
+<In@TextInput>:
+    multiline: False
+    font_size: '14sp'
+    padding: dp(6), dp(6)
+    size_hint_y: None
+    height: dp(34)
+    write_tab: False
+
+<EvLabel@Label>:
+    color: T.TEXT
+    font_size: '12sp'
+    halign: 'left'
+    valign: 'middle'
+    text_size: self.size
+    shorten: True
+    shorten_from: 'right'
+    size_hint_y: None
+    height: dp(18)
+
+<Row@BoxLayout>:
+    size_hint_y: None
+    height: dp(34)
+    spacing: dp(6)
+
+# ====================================================================== #
+# 1) OPERAÇÃO — visão geral da planta
+# ====================================================================== #
+<OperacaoScreen@Screen>:
+    BoxLayout:
+        padding: dp(6)
+        ProcessDiagram:
+            id: diagram
+            # ---------------- compressor ----------------
+            CompressorSymbol:
+                id: comp
+                name: 'CP-01'
+                size_hint: None, None
+                size: dp(150), dp(130)
+                pos_hint: {'center_x': 0.12, 'center_y': 0.43}
+                on_release: Factory.CompressorPopup().open()
+            ValueBox:
+                tag: 'encoder'
+                size_hint: None, None
+                size: dp(120), dp(46)
+                pos_hint: {'center_x': 0.12, 'center_y': 0.25}
+            ValueBox:
+                tag: 'torque'
+                size_hint: None, None
+                size: dp(120), dp(46)
+                pos_hint: {'center_x': 0.12, 'center_y': 0.15}
+            # ---------------- pressão ----------------
+            PressureBar:
+                size_hint: None, None
+                size: dp(150), dp(190)
+                pos_hint: {'center_x': 0.12, 'center_y': 0.78}
+                p_min: app.p_min
+                p_max: app.p_max
+                stale: app.stale
+                alarm: app.pressure_alarm
+            ValueBox:
+                id: pit
+                tag: 'pressao'
+                alarm: app.pressure_alarm
+                font_size: 18
+                size_hint: None, None
+                size: dp(150), dp(56)
+                pos_hint: {'center_x': 0.36, 'center_y': 0.82}
+            Button:
+                # área de toque invisível sobre o PIT-01
+                background_normal: ''
+                background_down: ''
+                background_color: 0, 0, 0, 0
+                size_hint: None, None
+                size: pit.size
+                pos: pit.pos
+                on_release: Factory.AutoPopup().open()
+            Label:
+                text: '! PSH: PRESSÃO ALTA' if app.pressostato else ''
+                color: T.ALARM
+                bold: True
+                font_size: '12sp'
+                size_hint: None, None
+                size: dp(150), dp(18)
+                pos_hint: {'center_x': 0.36, 'center_y': 0.73}
+            # ---------------- vazões ----------------
+            ValueBox:
+                tag: 'fit02'
+                size_hint: None, None
+                size: dp(130), dp(46)
+                pos_hint: {'center_x': 0.615, 'center_y': 0.92}
+            ValueBox:
+                tag: 'fit03'
+                size_hint: None, None
+                size: dp(126), dp(46)
+                pos_hint: {'center_x': 0.585, 'center_y': 0.49}
+            # ---------------- válvulas ----------------
+            ValveSymbol:
+                id: xv1
+                name: 'XV-1'
+                size_hint: None, None
+                size: dp(56), dp(56)
+                pos_hint: {'center_x': 0.76, 'center_y': 0.92}
+                on_release: app.valve_pressed(1)
+            ValveSymbol:
+                id: xv2
+                name: 'XV-2'
+                size_hint: None, None
+                size: dp(56), dp(56)
+                pos_hint: {'center_x': 0.76, 'center_y': 0.775}
+                on_release: app.valve_pressed(2)
+            ValveSymbol:
+                id: xv3
+                name: 'XV-3'
+                size_hint: None, None
+                size: dp(56), dp(56)
+                pos_hint: {'center_x': 0.76, 'center_y': 0.63}
+                on_release: app.valve_pressed(3)
+            ValveSymbol:
+                id: xv4
+                name: 'XV-4'
+                size_hint: None, None
+                size: dp(56), dp(56)
+                pos_hint: {'center_x': 0.76, 'center_y': 0.49}
+                on_release: app.valve_pressed(4)
+            ValveSymbol:
+                id: xv5
+                name: 'XV-5'
+                size_hint: None, None
+                size: dp(56), dp(56)
+                pos_hint: {'center_x': 0.76, 'center_y': 0.345}
+                on_release: app.valve_pressed(5)
+            ValveSymbol:
+                id: xv6
+                name: 'XV-6'
+                size_hint: None, None
+                size: dp(56), dp(56)
+                pos_hint: {'center_x': 0.76, 'center_y': 0.20}
+                on_release: app.valve_pressed(6)
+            # ---------------- rodapé: automático e partidas ----------------
+            Btn:
+                text: 'AUTOMÁTICO: %s' % app.auto_txt(app.auto_state)
+                color: T.ALARM if app.auto_state == 'FAULT' else T.TEXT
+                size_hint: None, None
+                size: dp(330), dp(40)
+                pos_hint: {'center_x': 0.60, 'center_y': 0.055}
+                on_release: Factory.AutoPopup().open()
+            Btn:
+                text: 'PARTIDAS NO ENSAIO: %d' % app.partidas
+                size_hint: None, None
+                size: dp(230), dp(40)
+                pos_hint: {'center_x': 0.86, 'center_y': 0.055}
+                on_release: Factory.AutoPopup().open()
+            Label:
+                text: ('Último evento: %s  %s' % (app.event_log[0][0], app.event_log[0][2])) if app.event_log else ''
+                color: app.ev_color(app.event_log[0][1]) if app.event_log else T.TEXT
+                font_size: '12sp'
+                halign: 'left'
+                valign: 'middle'
+                text_size: self.size
+                shorten: True
+                size_hint: None, None
+                size: dp(420), dp(18)
+                pos_hint: {'x': 0.01, 'top': 0.995}
+            Label:
+                text: 'Clique no compressor, no PIT-01 ou numa válvula para comandar'
+                color: T.TEXT_SOFT
+                font_size: '11sp'
+                halign: 'left'
+                text_size: self.size
+                size_hint: None, None
+                size: dp(420), dp(16)
+                pos_hint: {'x': 0.01, 'y': 0.005}
+
+# ---------------------------------------------------------------------- #
+# Janelas que abrem ao clicar (detalhe sob demanda, como no original)
+# ---------------------------------------------------------------------- #
+<PopupBase@Popup>:
+    background: ''
+    background_color: T.PANEL
+    title_color: T.TEXT
+    title_size: '16sp'
+    separator_color: T.BORDER
+    size_hint: None, None
+
+<CompressorPopup@PopupBase>:
+    title: 'Compressor CP-01'
+    size: dp(460), dp(330)
+    BoxLayout:
+        orientation: 'vertical'
+        spacing: dp(6)
+        GridLayout:
+            cols: 2
+            row_default_height: dp(30)
+            Txt:
+                text: 'Partida (retorno):'
+            Txt:
+                text: app.driver_name(app.driver_fb)
+                bold: True
+            Txt:
+                text: 'Comando solicitado:'
+            Txt:
+                text: app.motor_cmd_txt
+                bold: True
+                color: T.ALARM if app.motor_cmd_failed else T.TEXT
+            Txt:
+                text: 'Estado confirmado:'
+            Txt:
+                text: ('? ' if app.stale else '') + app.motor_fb_txt
+                bold: True
+                color: T.STALE if app.stale else T.TEXT
+            Txt:
+                text: 'Rotação / torque:'
+            Txt:
+                text: '%s  ·  %s' % (app.fv('encoder', app.values, app.stale), app.fv('torque', app.values, app.stale))
+                bold: True
+        Txt:
+            text: 'Manual bloqueado: automático ativo' if app.auto_enabled else ('Comandos bloqueados: sem comunicação' if not app.can_command else '')
+            color: (0.55, 0.38, 0, 1)
+            font_size: '12sp'
+            size_hint_y: None
+            height: dp(20)
+        Row:
+            height: dp(42)
+            Btn:
+                text: 'LIGAR'
+                disabled: not app.can_command or app.auto_enabled
+                on_release: app.ask_motor(True)
+            Btn:
+                text: 'DESLIGAR'
+                disabled: not app.can_command or app.auto_enabled
+                on_release: app.ask_motor(False)
+        Row:
+            height: dp(38)
+            Btn:
+                text: 'MAIS DETALHES'
+                on_release: root.dismiss(); app.root.ids.sm.current = 'compd'
+            Btn:
+                text: 'FECHAR'
+                on_release: root.dismiss()
+
+<AutoPopup@PopupBase>:
+    title: 'Pressão e controle automático (histerese)'
+    size: dp(560), dp(400)
+    BoxLayout:
+        spacing: dp(8)
+        PressureBar:
+            size_hint_x: 0.42
+            p_min: app.p_min
+            p_max: app.p_max
+            stale: app.stale
+            alarm: app.pressure_alarm
+        BoxLayout:
+            orientation: 'vertical'
+            spacing: dp(6)
+            Txt:
+                text: 'PIT-01: %s' % app.fv('pressao', app.values, app.stale)
+                bold: True
+                font_size: '18sp'
+                color: T.STALE if app.stale else (T.ALARM if app.pressure_alarm else T.TEXT)
+                size_hint_y: None
+                height: dp(30)
+            Txt:
+                text: 'Pressostato: ' + ('! ALTA' if app.pressostato else 'normal')
+                color: T.ALARM if app.pressostato else T.TEXT
+                size_hint_y: None
+                height: dp(22)
+            Row:
+                Txt:
+                    text: 'Pmín'
+                    size_hint_x: None
+                    width: dp(40)
+                In:
+                    id: pmin_in
+                    text: '%.2f' % app.p_min
+                Txt:
+                    text: 'Pmáx'
+                    size_hint_x: None
+                    width: dp(40)
+                In:
+                    id: pmax_in
+                    text: '%.2f' % app.p_max
+            Btn:
+                text: 'APLICAR FAIXA'
+                size_hint_y: None
+                height: dp(36)
+                on_release: app.apply_limits(pmin_in.text, pmax_in.text)
+            Txt:
+                text: 'Estado: ' + app.auto_txt(app.auto_state) + ('\nTempo mínimo restante: %.0f s' % app.t_min_rest if app.t_min_rest > 0 else '')
+                bold: True
+                color: T.ALARM if app.auto_state == 'FAULT' else T.TEXT
+                size_hint_y: None
+                height: dp(40)
+            Btn:
+                text: 'DESATIVAR AUTOMÁTICO' if app.auto_enabled else 'ATIVAR AUTOMÁTICO'
+                disabled: (not app.can_command) and not app.auto_enabled
+                size_hint_y: None
+                height: dp(40)
+                on_release: app.toggle_auto()
+            Row:
+                Txt:
+                    text: 'Partidas no ensaio: %d' % app.partidas
+                    bold: True
+                Btn:
+                    text: 'ZERAR'
+                    size_hint_x: 0.5
+                    on_release: app.reset_counter()
+            Btn:
+                text: 'FECHAR'
+                size_hint_y: None
+                height: dp(36)
+                on_release: root.dismiss()
+
+# ====================================================================== #
+# 2) COMPRESSOR — tela de detalhe (acionamento + medições)
+# ====================================================================== #
+<CompressorScreen@Screen>:
+    BoxLayout:
+        padding: dp(6)
+        spacing: dp(6)
+        Panel:
+            size_hint_x: 0.34
+            H:
+                text: 'TIPO DE PARTIDA'
+            Row:
+                TBtn:
+                    text: 'SOFT-START'
+                    group: 'drv'
+                    state: 'down' if app.driver_cmd == 1 else 'normal'
+                    disabled: not app.can_command or bool(app.running)
+                    on_release: app.select_driver(1)
+                TBtn:
+                    text: 'INVERSOR'
+                    group: 'drv'
+                    state: 'down' if app.driver_cmd == 2 else 'normal'
+                    disabled: not app.can_command or bool(app.running)
+                    on_release: app.select_driver(2)
+                TBtn:
+                    text: 'DIRETA'
+                    group: 'drv'
+                    state: 'down' if app.driver_cmd == 3 else 'normal'
+                    disabled: not app.can_command or bool(app.running)
+                    on_release: app.select_driver(3)
+            Txt:
+                text: 'Solicitado: %s\nConfirmado (CLP): %s' % (app.driver_name(app.driver_cmd), app.driver_name(app.driver_fb))
+                size_hint_y: None
+                height: dp(38)
+                color: (0.55, 0.38, 0, 1) if app.driver_cmd and app.driver_cmd != app.driver_fb else T.TEXT
+            H:
+                text: 'COMANDO DO MOTOR'
+            Row:
+                Btn:
+                    text: 'LIGAR'
+                    disabled: not app.can_command or app.auto_enabled
+                    on_release: app.ask_motor(True)
+                Btn:
+                    text: 'DESLIGAR'
+                    disabled: not app.can_command or app.auto_enabled
+                    on_release: app.ask_motor(False)
+                Btn:
+                    text: 'RESET'
+                    disabled: not app.can_command
+                    on_release: app.reset_driver()
+            Txt:
+                text: 'Solicitado: %s\nConfirmado: %s' % (app.motor_cmd_txt, app.motor_fb_txt)
+                size_hint_y: None
+                height: dp(40)
+                color: T.ALARM if app.motor_cmd_failed else T.TEXT
+            H:
+                text: 'RAMPAS (SOFT-START E INVERSOR)'
+            Row:
+                Txt:
+                    text: 'Aceleração: %d s' % acc.value
+                    size_hint_x: 0.42
+                Slider:
+                    size_hint_x: 0.58
+                    id: acc
+                    min: 10
+                    max: 60
+                    step: 1
+                    value: 10
+            Row:
+                Txt:
+                    text: 'Desaceleração: %d s' % dcc.value
+                    size_hint_x: 0.42
+                Slider:
+                    size_hint_x: 0.58
+                    id: dcc
+                    min: 10
+                    max: 60
+                    step: 1
+                    value: 10
+            Btn:
+                text: 'APLICAR RAMPAS'
+                size_hint_y: None
+                height: dp(34)
+                disabled: not app.can_command
+                on_release: app.apply_ramps(acc.value, dcc.value)
+            H:
+                text: 'FREQUÊNCIA DO INVERSOR (ATV31)'
+            Row:
+                Txt:
+                    text: '%.1f Hz' % freq.value
+                    size_hint_x: 0.25
+                Slider:
+                    id: freq
+                    min: 0
+                    max: 60
+                    step: 0.5
+                    value: 60
+            Btn:
+                text: 'APLICAR FREQUÊNCIA' if app.driver_fb == 2 else 'DISPONÍVEL SÓ NA PARTIDA POR INVERSOR'
+                size_hint_y: None
+                height: dp(34)
+                disabled: not app.can_command or app.driver_fb != 2
+                on_release: app.apply_freq(freq.value)
+            H:
+                text: 'EVENTOS E COMANDOS'
+            RecycleView:
+                viewclass: 'EvLabel'
+                data: [{'text': '%s  %s' % (e[0], e[2]), 'color': app.ev_color(e[1]), 'bold': e[1] == 'alarme'} for e in app.event_log]
+                RecycleBoxLayout:
+                    orientation: 'vertical'
+                    default_size_hint: 1, None
+                    default_size: None, dp(18)
+                    size_hint_y: None
+                    height: self.minimum_height
+
+        Panel:
+            size_hint_x: 0.30
+            H:
+                text: 'MOTOR E PROCESSO'
+            GridLayout:
+                cols: 2
+                spacing: dp(4)
+                ValueBox:
+                    tag: 'encoder'
+                ValueBox:
+                    tag: 'torque'
+                ValueBox:
+                    tag: 'temp_r'
+                ValueBox:
+                    tag: 'temp_s'
+                ValueBox:
+                    tag: 'temp_t'
+                ValueBox:
+                    tag: 'temp_carc'
+                ValueBox:
+                    tag: 'pressao'
+                    alarm: app.pressure_alarm
+                ValueBox:
+                    tag: 'atv31_velocidade'
+                ValueBox:
+                    tag: 'fit02'
+                ValueBox:
+                    tag: 'fit03'
+
+        Panel:
+            H:
+                text: 'REDE ELÉTRICA E ENERGIA'
+            GridLayout:
+                cols: 3
+                spacing: dp(4)
+                ValueBox:
+                    tag: 'tensao_rs'
+                ValueBox:
+                    tag: 'tensao_st'
+                ValueBox:
+                    tag: 'tensao_tr'
+                ValueBox:
+                    tag: 'corrente_r'
+                ValueBox:
+                    tag: 'corrente_s'
+                ValueBox:
+                    tag: 'corrente_t'
+                ValueBox:
+                    tag: 'corrente_n'
+                ValueBox:
+                    tag: 'corrente_media'
+                ValueBox:
+                    tag: 'frequencia'
+                ValueBox:
+                    tag: 'ativa_total'
+                ValueBox:
+                    tag: 'reativa_total'
+                ValueBox:
+                    tag: 'aparente_total'
+                ValueBox:
+                    tag: 'fp_total'
+                ValueBox:
+                    tag: 'thd_corrente_r'
+                ValueBox:
+                    tag: 'thd_tensao_rs'
+                ValueBox:
+                    tag: 'demanda_atual'
+                ValueBox:
+                    tag: 'energia_ativa'
+                Widget:
+
+# ====================================================================== #
+# 3) TENDÊNCIAS — tempo real
+# ====================================================================== #
+<TendenciasScreen@Screen>:
+    BoxLayout:
+        orientation: 'vertical'
+        padding: dp(6)
+        spacing: dp(6)
+        Row:
+            Txt:
+                text: 'Janela:'
+                size_hint_x: None
+                width: dp(56)
+            TBtn:
+                text: '1 min'
+                group: 'win'
+                size_hint_x: None
+                width: dp(70)
+                on_release: app.set_trend_window(60)
+            TBtn:
+                text: '5 min'
+                group: 'win'
+                state: 'down'
+                size_hint_x: None
+                width: dp(70)
+                on_release: app.set_trend_window(300)
+            TBtn:
+                text: '10 min'
+                group: 'win'
+                size_hint_x: None
+                width: dp(70)
+                on_release: app.set_trend_window(600)
+            TBtn:
+                text: '30 min'
+                group: 'win'
+                size_hint_x: None
+                width: dp(70)
+                on_release: app.set_trend_window(1800)
+            Widget:
+                size_hint_x: 0.1
+            Txt:
+                text: 'Gráfico inferior:'
+                size_hint_x: None
+                width: dp(110)
+            Spinner:
+                text: app.trend_group
+                values: list(app.trend_groups)
+                size_hint_x: None
+                width: dp(260)
+                background_normal: ''
+                background_color: 0.62, 0.62, 0.62, 1
+                color: 0.05, 0.05, 0.05, 1
+                on_text: app.set_trend_group(self.text)
+            Widget:
+        TrendChart:
+            id: chart_p
+            title: 'Pressão no reservatório (PIT-01) · faixa de operação · sombreado = compressor ligado'
+            unit: 'kgf/cm²'
+        TrendChart:
+            id: chart_g
+
+# ====================================================================== #
+# 4) HISTÓRICO — consulta ao banco (ORM)
+# ====================================================================== #
+<HistoricoScreen@Screen>:
+    on_enter: if not h_start.text: app.history_preset(60)
+    BoxLayout:
+        orientation: 'vertical'
+        padding: dp(6)
+        spacing: dp(6)
+        Row:
+            Spinner:
+                id: h_var
+                text: app.hist_label('pressao')
+                values: [app.hist_label(t) for t in app.history_vars]
+                size_hint_x: None
+                width: dp(330)
+                background_normal: ''
+                background_color: 0.62, 0.62, 0.62, 1
+                color: 0.05, 0.05, 0.05, 1
+            Txt:
+                text: 'De'
+                size_hint_x: None
+                width: dp(24)
+            In:
+                id: h_start
+                hint_text: 'dd/mm/aaaa hh:mm'
+                size_hint_x: None
+                width: dp(150)
+            Txt:
+                text: 'Até'
+                size_hint_x: None
+                width: dp(30)
+            In:
+                id: h_end
+                hint_text: 'dd/mm/aaaa hh:mm'
+                size_hint_x: None
+                width: dp(150)
+            Btn:
+                text: '15 min'
+                size_hint_x: None
+                width: dp(64)
+                on_release: app.history_preset(15)
+            Btn:
+                text: '1 h'
+                size_hint_x: None
+                width: dp(50)
+                on_release: app.history_preset(60)
+            Btn:
+                text: '24 h'
+                size_hint_x: None
+                width: dp(50)
+                on_release: app.history_preset(1440)
+            Btn:
+                text: 'CONSULTAR'
+                on_release: app.history_query(h_var.text, h_start.text, h_end.text)
+        Txt:
+            id: h_status
+            text: 'Escolha variável e intervalo e clique em CONSULTAR.'
+            size_hint_y: None
+            height: dp(22)
+            bold: True
+        BoxLayout:
+            spacing: dp(6)
+            TrendChart:
+                id: h_chart
+                title: 'Histórico'
+            Panel:
+                size_hint_x: 0.38
+                H:
+                    id: h_table_title
+                    text: 'Data/hora    valor'
+                RecycleView:
+                    id: h_table
+                    viewclass: 'EvLabel'
+                    RecycleBoxLayout:
+                        orientation: 'vertical'
+                        default_size_hint: 1, None
+                        default_size: None, dp(18)
+                        size_hint_y: None
+                        height: self.minimum_height
+
+# ====================================================================== #
+# 5) CONEXÃO
+# ====================================================================== #
+<ConexaoScreen@Screen>:
+    AnchorLayout:
+        Panel:
+            size_hint: None, None
+            size: dp(620), dp(470)
+            spacing: dp(8)
+            H:
+                text: 'CONEXÃO MODBUS TCP'
+            Row:
+                Txt:
+                    text: 'Ambiente:'
+                    size_hint_x: None
+                    width: dp(110)
+                TBtn:
+                    text: 'CLP (laboratório)'
+                    group: 'env'
+                    state: 'down' if app.env == 'CLP' else 'normal'
+                    on_release: app.choose_env('CLP')
+                TBtn:
+                    text: 'SIMULADOR'
+                    group: 'env'
+                    state: 'down' if app.env == 'SIMULADOR' else 'normal'
+                    on_release: app.choose_env('SIMULADOR')
+            Row:
+                Txt:
+                    text: 'Endereço IP:'
+                    size_hint_x: None
+                    width: dp(110)
+                In:
+                    id: host_in
+                    text: app.host
+            Row:
+                Txt:
+                    text: 'Porta:'
+                    size_hint_x: None
+                    width: dp(110)
+                In:
+                    id: port_in
+                    text: str(app.port)
+            Row:
+                Txt:
+                    text: 'Scan time (s):'
+                    size_hint_x: None
+                    width: dp(110)
+                In:
+                    id: scan_in
+                    text: '%g' % app.scan_s
+            Row:
+                height: dp(44)
+                Btn:
+                    text: 'CONECTAR'
+                    disabled: app.comm_state in ('CONECTADO', 'CONECTANDO')
+                    on_release: app.do_connect(host_in.text, port_in.text, scan_in.text)
+                Btn:
+                    text: 'DESCONECTAR'
+                    disabled: app.comm_state == 'DESCONECTADO'
+                    on_release: app.do_disconnect()
+            Txt:
+                text: 'Estado: %s  %s' % (app.comm_state, app.comm_msg)
+                bold: True
+                color: T.ALARM if app.comm_state == 'FALHA' else T.TEXT
+                size_hint_y: None
+                height: dp(26)
+            Txt:
+                text: 'Ativo: %s em %s:%d · scan %g s · última leitura %s' % (app.env, app.host, app.port, app.scan_s, app.last_update_txt)
+                size_hint_y: None
+                height: dp(22)
+            Txt:
+                text: 'CLP do compressor no laboratório: 10.15.30.182:502\nSimulador local (pymodbus.simulator): 127.0.0.1:5020\nCom a comunicação perdida, as leituras ficam marcadas com "?" e os comandos são bloqueados.'
+                color: T.TEXT_SOFT
+                font_size: '12sp'
+
+# ====================================================================== #
+# RAIZ — barra de estado, alarmes, navegação e telas
+# ====================================================================== #
+BoxLayout:
+    orientation: 'vertical'
+    canvas.before:
+        Color:
+            rgba: T.BG
+        Rectangle:
+            pos: self.pos
+            size: self.size
+
+    # ---- barra de estado ----
+    BoxLayout:
+        size_hint_y: None
+        height: dp(40)
+        padding: dp(8), dp(4)
+        spacing: dp(8)
+        canvas.before:
+            Color:
+                rgba: T.PANEL_DARK
+            Rectangle:
+                pos: self.pos
+                size: self.size
+        Txt:
+            text: 'COMPRESSOR E SISTEMA PNEUMÁTICO'
+            bold: True
+            font_size: '16sp'
+            size_hint_x: 0.30
+        Label:
+            text: 'AMBIENTE: %s' % app.env
+            bold: True
+            color: T.TEXT
+            size_hint_x: 0.16
+            canvas.before:
+                Color:
+                    rgba: T.EQUIP_OFF
+                Rectangle:
+                    pos: self.pos
+                    size: self.size
+                Color:
+                    rgba: T.BORDER
+                Line:
+                    rectangle: (*self.pos, *self.size)
+        Label:
+            text: ('COMUNICAÇÃO OK' if app.comm_state == 'CONECTADO' and not app.stale else ('! ' if app.comm_state == 'FALHA' else '? ') + app.comm_state + (' / DESATUALIZADO' if app.comm_state == 'CONECTADO' else '')) + '  ·  %s:%d' % (app.host, app.port)
+            bold: True
+            color: T.TEXT if app.comm_state == 'CONECTADO' and not app.stale else (T.ALARM if app.comm_state == 'FALHA' else T.STALE)
+            size_hint_x: 0.34
+            canvas.before:
+                Color:
+                    rgba: T.EQUIP_OFF
+                Rectangle:
+                    pos: self.pos
+                    size: self.size
+                Color:
+                    rgba: T.BORDER if app.comm_state == 'CONECTADO' and not app.stale else (T.ALARM if app.comm_state == 'FALHA' else T.STALE)
+                Line:
+                    rectangle: (*self.pos, *self.size)
+                    width: 1 if app.comm_state == 'CONECTADO' and not app.stale else 2
+        Txt:
+            text: 'Última leitura: %s' % app.last_update_txt
+            halign: 'right'
+            size_hint_x: 0.20
+
+    # ---- faixa de alarmes (só aparece quando há anormalidade) ----
+    Label:
+        text: '! ' + app.alarm_banner if app.alarm_banner else ''
+        size_hint_y: None
+        height: dp(30) if app.alarm_banner else 0
+        opacity: 1 if app.alarm_banner else 0
+        color: 1, 1, 1, 1
+        bold: True
+        font_size: '14sp'
+        text_size: self.width - dp(16), None
+        halign: 'left'
+        shorten: True
+        canvas.before:
+            Color:
+                rgba: T.ALARM
+            Rectangle:
+                pos: self.pos
+                size: self.size
+
+    # ---- navegação ----
+    BoxLayout:
+        size_hint_y: None
+        height: dp(42)
+        padding: dp(6), dp(4)
+        spacing: dp(6)
+        TBtn:
+            text: 'OPERAÇÃO'
+            group: 'nav'
+            state: 'down' if sm.current == 'op' else 'normal'
+            on_release: sm.current = 'op'
+        TBtn:
+            text: 'COMPRESSOR (DETALHE)'
+            group: 'nav'
+            state: 'down' if sm.current == 'compd' else 'normal'
+            on_release: sm.current = 'compd'
+        TBtn:
+            text: 'TENDÊNCIAS'
+            group: 'nav'
+            state: 'down' if sm.current == 'trend' else 'normal'
+            on_release: sm.current = 'trend'
+        TBtn:
+            text: 'HISTÓRICO'
+            group: 'nav'
+            state: 'down' if sm.current == 'hist' else 'normal'
+            on_release: sm.current = 'hist'
+        TBtn:
+            text: 'CONEXÃO'
+            group: 'nav'
+            state: 'down' if sm.current == 'conn' else 'normal'
+            on_release: sm.current = 'conn'
+
+    ScreenManager:
+        id: sm
+        transition: NoTransition()
+        OperacaoScreen:
+            id: op
+            name: 'op'
+        CompressorScreen:
+            id: compd
+            name: 'compd'
+        TendenciasScreen:
+            id: trend
+            name: 'trend'
+        HistoricoScreen:
+            id: hist
+            name: 'hist'
+        ConexaoScreen:
+            id: conn
+            name: 'conn'
