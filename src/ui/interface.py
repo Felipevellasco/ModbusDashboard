@@ -4,12 +4,15 @@ A interface só conversa com a Application através destes métodos. Quem
 implementa a Application (camada de aplicação) precisa fornecer todos eles;
 a FakeApplication em demo.py é uma implementação de referência.
 
-Sentido Application -> UI (podem ser chamados de QUALQUER thread):
-    ui.update(readings)                       # dict {tag: valor escalado} ou list[RegisterReading]
-    ui.set_connection(state, env, host, port, message="")
-        state: "CONECTADO" | "CONECTANDO" | "DESCONECTADO" | "FALHA"
-        env:   "CLP" | "SIMULADOR"
-    ui.log_event(texto, nivel="info")         # nivel: info | aviso | alarme
+Sentido Application -> UI: UMA função só, pode ser chamada de QUALQUER thread:
+    ui.update(PlantState(...))   # ver state.py
+
+    O PlantState leva tudo que a tela mostra: conexão (estado/ambiente/IP),
+    medições escaladas, válvulas, estado do acionamento, controle por histerese
+    (auto_state, partidas, p_min, p_max) e os eventos novos.
+    Crie um PlantState NOVO a cada scan (é imutável). Atalho:
+        PlantState.from_flat({"pressao": 5.2, "fit02": 0.3, ...},
+                             conexao=Conexao("CONECTADO", "SIMULADOR", "127.0.0.1", 5020))
 """
 from datetime import datetime
 from typing import Callable, Protocol

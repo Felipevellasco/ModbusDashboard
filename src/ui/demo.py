@@ -21,6 +21,7 @@ from datetime import datetime
 from kivy.core.window import Window
 
 from .app import KivyUI
+from .state import Conexao, PlantState
 from .tags import P_MAX_DEFAULT, P_MIN_DEFAULT
 
 MIN_ON_S = 15.0    # tempo mínimo ligado (demo)
@@ -56,6 +57,7 @@ class FakeApplication:
         self.partidas = 0
         self.t_change = 0.0
         self.history = []  # (datetime, dict)
+        self.conexao = Conexao()
 
     # ------------------------------------------------------------ conexão
     def connect(self, host, port, scan_s, env):
@@ -64,9 +66,10 @@ class FakeApplication:
         def work():
             time.sleep(1.0)
             if env == "CLP":
-                self.ui.set_connection("FALHA", env, host, port, "(timeout: CLP inacessível no modo demo)")
+                self.conexao = Conexao("FALHA", env, host, port, "(timeout: CLP inacessível no modo demo)")
+                self.ui.update(PlantState.from_flat(self._controle(), conexao=self.conexao))
                 return
-            self.ui.set_connection("CONECTADO", env, host, port)
+            self.conexao = Conexao("CONECTADO", env, host, port)
             self._stop.clear()
             self._thread = threading.Thread(target=self._loop, daemon=True)
             self._thread.start()
@@ -74,10 +77,15 @@ class FakeApplication:
 
     def disconnect(self):
         self._stop.set()
-        self.ui.set_connection("DESCONECTADO")
+        self.conexao = Conexao("DESCONECTADO", self.conexao.ambiente, self.conexao.host, self.conexao.porta)
+        self.ui.update(PlantState.from_flat(self._controle(), conexao=self.conexao))
 
     def stop(self):
         self._stop.set()
+
+    def _controle(self):
+        return {"auto_state": self.auto, "partidas": self.partidas,
+                "p_min": self.p_min, "p_max": self.p_max}
 
     # ------------------------------------------------------------ comandos
     def select_driver(self, d):
@@ -133,7 +141,8 @@ class FakeApplication:
                 d = self._step(now, dt)
             self.history.append((datetime.now(), d))
             if not self.frozen:
-                self.ui.update(d)
+                # uma fotografia NOVA por scan (imutável): a tela nunca lê dado pela metade
+                self.ui.update(PlantState.from_flat(d, conexao=self.conexao))
             self._stop.wait(self.scan_s)
 
     def _step(self, now, dt):
@@ -190,7 +199,7 @@ class FakeApplication:
 
         return {
             "pressao": round(n(self.p, 0.004), 3),
-            "pressostato": int(self.pressostato or self.p > self.p_max + 1.5),
+            "pressostato": bool(self.pressostato or self.p > self.p_max + 1.5),
             "fit02": round(n(q[1], 0.02), 3),
             "fit03": round(n(sum(q[k] for k in range(2, 7)), 0.02), 3),
             "encoder": round(n(self.rpm, 0.003), 0),
@@ -207,9 +216,9 @@ class FakeApplication:
             "demanda_atual": n(pw, 0.01), "energia_ativa": self.energy,
             "atv31_velocidade": self.freq, "ats48_acc": self.acc, "ats48_dcc": self.dcc,
             **{f"xv{k}": self.valves[k] for k in self.valves},
-            "status_ats48": int(self.running and self.driver_fb == 1),
-            "status_atv31": int(self.running and self.driver_fb == 2),
-            "status_tesys": int(self.running and self.driver_fb == 3),
+            "status_ats48": self.running and self.driver_fb == 1,
+            "status_atv31": self.running and self.driver_fb == 2,
+            "status_tesys": self.running and self.driver_fb == 3,
             "indica_driver": self.driver_fb,
             "auto_state": self.auto, "partidas": self.partidas,
             "p_min": self.p_min, "p_max": self.p_max, "t_min_restante": t_rest,

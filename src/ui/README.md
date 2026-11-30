@@ -30,17 +30,28 @@ Conectar no ambiente "CLP" no modo demo dá FALHA de propósito.
 
 O contrato completo está em `interface.py`. Resumo:
 
-- A Application chama `ui.update(dados)`, `ui.set_connection(estado, ambiente, ip, porta)` e
-  `ui.log_event(texto)` — de qualquer thread.
-- `update` recebe valores **já escalados** com as chaves da planilha sem o `co.`
-  (`pressao`, `fit02`, `encoder`...). Também aceita `list[RegisterReading]`.
+- A Application chama **só** `ui.update(estado)`, de qualquer thread, onde `estado` é um
+  `PlantState` (dataclass em `state.py`), dividido em grupos: `conexao`, `processo`, `motor`,
+  `rede`, `acionamento`, `valvulas`, `controle` e `eventos`.
+- Os campos têm os nomes da planilha sem o `co.` (`pressao`, `fit02`, `encoder`...) e valores
+  **já escalados**. `None` = não disponível.
 - Válvulas: `xv1`..`xv6` com `True = ABERTA` (a polaridade do CLP é tratada na Application).
-- A Application também envia `auto_state`, `partidas`, `p_min`, `p_max` e (opcional) `t_min_restante`.
+- Crie um `PlantState` novo a cada scan (ele é imutável). Em Python o objeto é passado por
+  referência (não há cópia), e a imutabilidade garante que a tela nunca leia dado pela metade.
+- Com a conexão diferente de `CONECTADO`, a tela mantém os últimos valores marcados com "?".
 - A interface chama na Application: `connect`, `disconnect`, `select_driver`, `start_compressor`,
   `stop_compressor`, `reset_driver`, `set_ramps`, `set_inverter_freq`, `set_valve`, `set_auto`,
   `set_pressure_limits`, `reset_start_counter`, `query_history`.
 
 `demo.py` (FakeApplication) é uma implementação de referência desse contrato.
+
+## Pontos a alinhar com o grupo
+
+- Unidade da pressão: a tela usa kgf/cm² (como o supervisório original e a planilha);
+  a tabela de histórico do planejamento cita bar (`pressure_tank`). 1 kgf/cm² ≈ 0,981 bar.
+- `query_history(tag, ...)` usa os nomes da planilha (`pressao`, `tensao_rs`...); o
+  PersistenceService precisa traduzir para as colunas do banco (`pressure_tank`, `v_rs`...)
+  ou o grupo adota os mesmos nomes.
 
 ## Pontos a confirmar na bancada
 

@@ -29,6 +29,7 @@ from . import theme as T
 from . import widgets  # noqa: F401  (registra os widgets no Factory)
 from .tags import (DRIVERS, HISTORY_VARS, P_MAX_DEFAULT, P_MIN_DEFAULT,
                    P_SCALE_MAX, P_SCALE_MIN, SHOW_FV01, TAGS, TREND_GROUPS)
+from .state import PlantState
 from .widgets import fmt_value
 
 CMD_TIMEOUT_S = 10.0        # tempo máximo para o retorno confirmar um comando
@@ -141,14 +142,30 @@ class KivyUI(App):
     # API chamada pela Application (thread-safe)
     # ------------------------------------------------------------------ #
     @mainthread
-    def update(self, readings):
-        """Recebe leituras escaladas: dict {tag: valor} ou list[RegisterReading]."""
-        if not isinstance(readings, dict):
-            d = {}
-            for r in readings:
-                key = getattr(r.reg, "name", str(r.reg)).lower()
-                d[key.removeprefix("co.")] = r.value
-            readings = d
+    def update(self, state):
+        """Único ponto de entrada da Application: recebe um PlantState (ver state.py).
+
+        Atualiza conexão, eventos, controle e, se a comunicação estiver OK, as medições.
+        (Também aceita um dict {tag: valor}, útil em testes.)
+        """
+        if isinstance(state, PlantState):
+            c = state.conexao
+            self.set_connection(c.estado, c.ambiente, c.host, c.porta, c.mensagem)
+            for nivel, texto in state.eventos:
+                self.log_event(texto, nivel)
+            if c.estado != "CONECTADO":
+                # sem comunicação: mantém os últimos valores (marcados com "?")
+                self._apply({k: v for k, v in state.flat(("controle",)).items()})
+                return
+            readings = state.flat()
+        else:
+            readings = dict(state)
+        self._apply(readings, measured=True)
+
+    def _apply(self, readings, measured=False):
+        if not measured:
+            self._apply_control(readings)
+            return
         now = time.time()
         new = dict(self.values)
         new.update(readings)
@@ -176,6 +193,11 @@ class KivyUI(App):
             self.run_band.popleft()
         if "indica_driver" in readings:
             self.driver_fb = int(readings["indica_driver"] or 0)
+        self._apply_control(readings)
+        self._check_alarms()
+        self._sync_equipment()
+
+    def _apply_control(self, readings):
         if "auto_state" in readings:
             if readings["auto_state"] != self.auto_state:
                 self.log_event(f"Controle automático: {AUTO_TXT.get(readings['auto_state'], readings['auto_state'])}",
@@ -192,8 +214,6 @@ class KivyUI(App):
             self.p_min = float(readings["p_min"])
         if "p_max" in readings:
             self.p_max = float(readings["p_max"])
-        self._check_alarms()
-        self._sync_equipment()
 
     @mainthread
     def set_connection(self, state, env=None, host=None, port=None, message=""):
