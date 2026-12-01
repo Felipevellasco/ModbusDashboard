@@ -55,3 +55,21 @@ class PersistenceService:
             session.commit()
             session.refresh(entry)
             return entry
+
+    def get_states(
+        self,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        limit: int | None = None,
+    ) -> list[Measurement]:
+        """Retorna registros de medições filtrados por intervalo de tempo."""
+        with self._session_factory() as session:
+            query = session.query(Measurement)
+            if start is not None:
+                query = query.filter(Measurement.timestamp >= start)
+            if end is not None:
+                query = query.filter(Measurement.timestamp <= end)
+            query = query.order_by(Measurement.timestamp.asc())
+            if limit is not None:
+                query = query.limit(limit)
+            return query.all()
