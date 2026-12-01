@@ -1,10 +1,21 @@
+"""Modelos ORM (SQLAlchemy) para o banco de dados do compressor."""
+
+import enum
 from datetime import datetime
-from sqlalchemy import Boolean, Column, DateTime, Float, Integer
+from sqlalchemy import Boolean, Column, DateTime, Float, Integer, String, Enum
 from .db_config import Base
 
 
+class EventCategory(enum.Enum):
+    """Categorias de eventos registrados na tabela de operações."""
+
+    STATE_CHANGE = "STATE_CHANGE"
+    SYSTEM_LOG = "SYSTEM_LOG"
+    FAULT = "FAULT"
+
+
 class Measurement(Base):
-    """Histórico de medições e estado da planta (gravado em 1/1 seg)."""
+    """Histórico de medições e estado da planta (gravado a cada 1 segundo)."""
 
     __tablename__ = "measurements"
 
@@ -43,3 +54,22 @@ class Measurement(Base):
 
     def __repr__(self) -> str:
         return f"<Measurement(id={self.id}, timestamp={self.timestamp}, pressao={self.pressao})>"
+
+
+class Operation(Base):
+    """Eventos e operações recentes (gravado sob demanda em mudanças de estado ou falhas)."""
+
+    __tablename__ = "operations"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    timestamp = Column(DateTime, default=datetime.now, index=True, nullable=False)
+    category = Column(Enum(EventCategory), nullable=False)
+    register_id = Column(Integer, nullable=True)
+    new_value = Column(String, nullable=True)
+    message = Column(String, nullable=True)
+
+    def __repr__(self) -> str:
+        return (
+            f"<Operation(id={self.id}, timestamp={self.timestamp}, "
+            f"category={self.category.value}, message={self.message!r})>"
+        )
