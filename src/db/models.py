@@ -25,5 +25,21 @@ class Measurement(Base):
     temp_t = Column(Float, nullable=True)
     temp_carc = Column(Float, nullable=True)
 
+    # Rede elétrica e energia
+    tensao_rs = Column(Float, nullable=True)
+    tensao_st = Column(Float, nullable=True)
+    tensao_tr = Column(Float, nullable=True)
+    corrente_r = Column(Float, nullable=True)
+    corrente_s = Column(Float, nullable=True)
+    corrente_t = Column(Float, nullable=True)
+    corrente_media = Column(Float, nullable=True)
+    frequencia = Column(Float, nullable=True)
+    ativa_total = Column(Float, nullable=True)
+    reativa_total = Column(Float, nullable=True)
+    aparente_total = Column(Float, nullable=True)
+    fp_total = Column(Float, nullable=True)
+    demanda_atual = Column(Float, nullable=True)
+    energia_ativa = Column(Float, nullable=True)
+
     def __repr__(self) -> str:
         return f"<Measurement(id={self.id}, timestamp={self.timestamp}, pressao={self.pressao})>"
