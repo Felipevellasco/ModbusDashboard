@@ -17,5 +17,13 @@ class Measurement(Base):
     fit03 = Column(Float, nullable=True)
     compressor_on = Column(Boolean, nullable=True)
 
+    # Motor e temperaturas
+    encoder = Column(Float, nullable=True)
+    torque = Column(Float, nullable=True)
+    temp_r = Column(Float, nullable=True)
+    temp_s = Column(Float, nullable=True)
+    temp_t = Column(Float, nullable=True)
+    temp_carc = Column(Float, nullable=True)
+
     def __repr__(self) -> str:
         return f"<Measurement(id={self.id}, timestamp={self.timestamp}, pressao={self.pressao})>"
