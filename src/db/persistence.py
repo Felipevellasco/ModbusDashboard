@@ -73,3 +73,26 @@ class PersistenceService:
             if limit is not None:
                 query = query.limit(limit)
             return query.all()
+
+    def get_operations(
+        self,
+        category: EventCategory | str | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        limit: int = 100,
+    ) -> list[Operation]:
+        """Retorna eventos recentes, ordenados do mais novo para o mais antigo."""
+        with self._session_factory() as session:
+            query = session.query(Operation)
+            if category is not None:
+                if isinstance(category, str):
+                    category = EventCategory(category)
+                query = query.filter(Operation.category == category)
+            if start is not None:
+                query = query.filter(Operation.timestamp >= start)
+            if end is not None:
+                query = query.filter(Operation.timestamp <= end)
+            query = query.order_by(Operation.timestamp.desc())
+            if limit is not None:
+                query = query.limit(limit)
+            return query.all()
