@@ -29,3 +29,29 @@ class PersistenceService:
             session.commit()
             session.refresh(entry)
             return entry
+
+    def save_operation(
+        self,
+        category: EventCategory | str,
+        message: str | None = None,
+        register_id: int | None = None,
+        new_value: str | None = None,
+        timestamp: datetime | None = None,
+    ) -> Operation:
+        """Registra um evento ou falha sob demanda na tabela operations."""
+        if isinstance(category, str):
+            category = EventCategory(category)
+
+        entry = Operation(
+            timestamp=timestamp or datetime.now(),
+            category=category,
+            register_id=register_id,
+            new_value=new_value,
+            message=message,
+        )
+
+        with self._session_factory() as session:
+            session.add(entry)
+            session.commit()
+            session.refresh(entry)
+            return entry
