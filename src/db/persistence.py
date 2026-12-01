@@ -96,3 +96,24 @@ class PersistenceService:
             if limit is not None:
                 query = query.limit(limit)
             return query.all()
+
+    def query_history(
+        self,
+        tag: str,
+        start: datetime,
+        end: datetime,
+    ) -> list[tuple[datetime, float]]:
+        """Consulta uma variável específica num intervalo para os gráficos da interface."""
+        if not hasattr(Measurement, tag):
+            raise ValueError(f"Variável desconhecida no banco de dados: {tag!r}")
+
+        col = getattr(Measurement, tag)
+        with self._session_factory() as session:
+            rows = (
+                session.query(Measurement.timestamp, col)
+                .filter(Measurement.timestamp.between(start, end))
+                .filter(col.isnot(None))
+                .order_by(Measurement.timestamp.asc())
+                .all()
+            )
+            return [(ts, float(val)) for ts, val in rows]
