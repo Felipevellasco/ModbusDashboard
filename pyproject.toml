@@ -8,17 +8,20 @@ description = "Dashboard para uma planta industrial usando KivyMD."
 version = "0.0.1"
 readme = "README.md"
 dependencies = [
-    "pymodbustcp>=0.3.0",
-    "pymodbus",
-    "kivymd",
-    "sqlalchemy",
+    "pymodbustcp==0.3.1",
+    "pymodbus==3.16.2",
+    "kivy==2.3.2",
+    "kivymd==1.1.1",
+    "sqlalchemy==2.1.9",
 ]
 authors = [
   {name = "Felipe Vellasco", email = "vellasco.felipe@estudante.ufjf.br"},
+  {name = "Bárbara Castro", email = "barbara.castro@estudante.ufjf.br"},
 ]
 
 [project.scripts]
 gui = "src.main:main"
+gui-demo = "src.ui.demo:main"
 
 [dependency-groups]
 dev = [
