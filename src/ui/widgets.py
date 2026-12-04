@@ -24,10 +24,11 @@ from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.widget import Widget
 
 from . import theme as T
-from .tags import P_SCALE_MAX, P_SCALE_MIN, TAGS
+from .tags import P_SCALE_MAX, P_SCALE_MIN, TAGS, UNAVAILABLE
 
 
-def _text(txt, size=13, bold=False, color=T.TEXT):
+def _text(txt, size=13, bold=False, color=None):
+    color = color or T.TEXT
     lbl = CoreLabel(text=str(txt), font_size=size, bold=bold, color=color)
     lbl.refresh()
     return lbl.texture
@@ -77,7 +78,7 @@ Builder.load_string("""
             width: self.border_width
     Label:
         text: root.label_text
-        color: 0.1, 0.1, 0.1, 1
+        color: root.label_color
         bold: True
         font_size: root.font_size * 0.85
         size_hint_y: 0.42 if root.show_label else 0
@@ -101,7 +102,8 @@ class ValueBox(BoxLayout):
     font_size = NumericProperty(15)
     alarm = BooleanProperty(False)   # pode ser forçado externamente (ex.: pressostato)
     quality = StringProperty("nodata")  # ok | stale | alarm | nodata
-    bg_color = ListProperty(list(T.EQUIP_OFF))
+    bg_color = ListProperty(list(T.SURFACE))
+    label_color = ListProperty(list(T.TEXT_SOFT))
     border_color = ListProperty(list(T.BORDER))
     border_width = NumericProperty(1)
     value_color = ListProperty(list(T.TEXT))
@@ -135,7 +137,8 @@ class ValueBox(BoxLayout):
         else:
             self.quality = "ok"
         q = self.quality
-        self.bg_color = list(T.EQUIP_OFF)
+        self.bg_color = list(T.SURFACE)
+        self.label_color = list(T.TEXT_SOFT)
         self.border_width = 1
         self.border_color = list(T.BORDER)
         self.value_color = list(T.TEXT)
@@ -192,10 +195,10 @@ class PressureBar(Widget):
         x0 = self.x + self.width * 0.42
         y0, h = self.y + 22, self.height - 44
         with c:
-            Color(*T.EQUIP_OFF)
+            Color(*T.SURFACE)
             Rectangle(pos=(x0, y0), size=(bw, h))
             # faixa de operação (sombreado neutro)
-            Color(0.80, 0.80, 0.80, 1)
+            Color(*T.BAND)
             ya, yb = self._y(self.p_min, y0, h), self._y(self.p_max, y0, h)
             Rectangle(pos=(x0, ya), size=(bw, yb - ya))
             # valor
@@ -221,8 +224,8 @@ class PressureBar(Widget):
                 Line(points=[x0 - 5, yy, x0, yy], width=1)
             _blit(c, _text(f"{v:g}", 11, color=T.TEXT_SOFT), x0 - 8, yy, "right")
             v += step
-        _blit(c, _text(f"Pmáx {self.p_max:.1f}", 11, True, T.ALARM), x0 + bw + 10, yb, "left")
-        _blit(c, _text(f"Pmín {self.p_min:.1f}", 11, True, T.ALARM), x0 + bw + 10, ya, "left")
+        _blit(c, _text(f"Pmáx {self.p_max:.1f}", 11, True, T.LIMIT_LINE), x0 + bw + 10, yb, "left")
+        _blit(c, _text(f"Pmín {self.p_min:.1f}", 11, True, T.LIMIT_LINE), x0 + bw + 10, ya, "left")
         _blit(c, _text(self.unit, 11, color=T.TEXT_SOFT), x0 + bw / 2, self.y + 8)
         if self.value is not None:
             _blit(c, _text(f"< {self.value:.2f}", 12, True, T.STALE if self.stale else T.TEXT), x0 + bw + 2, self._y(self.value, y0, h), "left")
@@ -253,24 +256,28 @@ class _Equipment(ButtonBehavior, Widget):
     def status_text(self):  # sobrescrito
         return ""
 
+    def cmd_text(self):  # sobrescrito
+        return ""
+
     def _status_box(self, cx, cy):
+        """Caixa com o estado CONFIRMADO (lido no update). O pedido pendente aparece
+        só como uma etiqueta abaixo ("> ABRIR enviado"), sem mudar o símbolo."""
         txt = self.status_text()
-        col = T.TEXT
-        border = T.BORDER
+        col, border, bw = T.TEXT, T.BORDER, 1
         if self.stale:
-            txt, col, border = "? " + txt, T.STALE, T.STALE
+            txt, col, border, bw = "? " + txt, T.STALE, T.STALE, 1.5
         elif self.cmd_failed:
-            txt, col, border = "! FALHA CMD", T.ALARM, T.ALARM
-        elif self.pending:
-            col, border = T.TEXT, T.WARN
+            txt, col, border, bw = "! " + txt + " · FALHA CMD", T.ALARM, T.ALARM, 1.5
         tex = _text(txt, 12, True, col)
         w, h = tex.size[0] + 12, tex.size[1] + 6
         with self.canvas:
-            Color(*(T.WARN if self.pending and not self.stale else T.EQUIP_OFF))
+            Color(*T.SURFACE)
             Rectangle(pos=(cx - w / 2, cy - h / 2), size=(w, h))
             Color(*border)
-            Line(rectangle=(cx - w / 2, cy - h / 2, w, h), width=1.5 if border != T.BORDER else 1)
+            Line(rectangle=(cx - w / 2, cy - h / 2, w, h), width=bw)
         _blit(self.canvas, tex, cx, cy)
+        if self.pending and not self.stale:
+            _blit(self.canvas, _text(f"> {self.cmd_text()} enviado", 11, True, T.WARN), cx, cy - h / 2 - 9)
 
 
 class ValveSymbol(_Equipment):
@@ -280,11 +287,12 @@ class ValveSymbol(_Equipment):
     """
 
     def status_text(self):
-        if self.pending:
-            return "ABRINDO…" if self.cmd else "FECHANDO…"
         if self.state is None:
             return "---"
         return "ABERTA" if self.state else "FECHADA"
+
+    def cmd_text(self):
+        return "ABRIR" if self.cmd else "FECHAR"
 
     def redraw(self, *_):
         c = self.canvas
@@ -293,14 +301,14 @@ class ValveSymbol(_Equipment):
         w, h = 44, 24
         fill = T.EQUIP_OFF if self.state else T.EQUIP_ON
         if self.state is None:
-            fill = (0.85, 0.85, 0.85, 1)
+            fill = T.UNKNOWN
         with c:
             Color(*T.PANEL)
             Rectangle(pos=(cx - w / 2 - 2, cy - h / 2 - 2), size=(w + 4, h + 4))
             Color(*fill)
             Triangle(points=[cx - w / 2, cy - h / 2, cx - w / 2, cy + h / 2, cx, cy])
             Triangle(points=[cx + w / 2, cy - h / 2, cx + w / 2, cy + h / 2, cx, cy])
-            Color(*T.TEXT)
+            Color(*T.LINE)
             Line(points=[cx - w / 2, cy - h / 2, cx - w / 2, cy + h / 2, cx, cy,
                          cx + w / 2, cy - h / 2, cx + w / 2, cy + h / 2, cx, cy,
                          cx - w / 2, cy - h / 2], width=1.2)
@@ -318,11 +326,12 @@ class CompressorSymbol(_Equipment):
     """Compressor (símbolo ISA: círculo com trapézio). state True = LIGADO."""
 
     def status_text(self):
-        if self.pending:
-            return "PARTINDO…" if self.cmd else "PARANDO…"
         if self.state is None:
             return "---"
         return "LIGADO" if self.state else "DESLIGADO"
+
+    def cmd_text(self):
+        return "LIGAR" if self.cmd else "DESLIGAR"
 
     def redraw(self, *_):
         c = self.canvas
@@ -332,10 +341,10 @@ class CompressorSymbol(_Equipment):
         with c:
             Color(*(T.EQUIP_ON if self.state else T.EQUIP_OFF))
             Ellipse(pos=(cx - r, cy - r), size=(2 * r, 2 * r))
-            Color(*(T.TEXT_ON_DARK if self.state else T.TEXT))
+            Color(*(T.SYMBOL_ON_FILL if self.state else T.LINE))
             Line(points=[cx - r * 0.85, cy + r * 0.5, cx + r * 0.85, cy + r * 0.2], width=1.4)
             Line(points=[cx - r * 0.85, cy - r * 0.5, cx + r * 0.85, cy - r * 0.2], width=1.4)
-            Color(*T.TEXT)
+            Color(*T.LINE)
             Line(circle=(cx, cy, r), width=1.5)
         _blit(c, _text(self.name, 13, True), cx, cy + r + 12)
         self._status_box(cx, self.y + 10)
@@ -389,8 +398,9 @@ class ProcessDiagram(FloatLayout):
             # saída do tanque -> tee -> FIT-03 -> manifold
             jx, jy = L["j"]
             Line(points=[*P(tx + tw / 2, jy), *P(L["man_x"], jy)], width=pw)
-            # tee -> ramo XV-1 -> ATM
-            Line(points=[*P(jx, jy), *P(jx, L["xv1_y"]), *P(L["atm_x"], L["xv1_y"])], width=pw)
+            # tee -> ramo XV-1 -> ATM (some se a XV-1 estiver com defeito)
+            if "xv1" not in UNAVAILABLE:
+                Line(points=[*P(jx, jy), *P(jx, L["xv1_y"]), *P(L["atm_x"], L["xv1_y"])], width=pw)
             # manifold vertical
             ys = L["valves_y"]
             Line(points=[*P(L["man_x"], ys[0]), *P(L["man_x"], ys[-1])], width=pw)
@@ -401,11 +411,11 @@ class ProcessDiagram(FloatLayout):
             # tanque (vaso vertical)
             x0, y0 = P(tx - tw / 2, ty - th / 2)
             w, h = tw * self.width, th * self.height
-            Color(*T.EQUIP_OFF)
+            Color(*T.SURFACE)
             Rectangle(pos=(x0, y0), size=(w, h))
             Ellipse(pos=(x0, y0 + h - w * 0.15), size=(w, w * 0.3))
             Ellipse(pos=(x0, y0 - w * 0.15), size=(w, w * 0.3))
-            Color(*T.BORDER)
+            Color(*T.TEXT_SOFT)
             Line(points=[x0, y0, x0, y0 + h], width=1.3)
             Line(points=[x0 + w, y0, x0 + w, y0 + h], width=1.3)
             Line(ellipse=(x0, y0 + h - w * 0.15, w, w * 0.3, -90, 90), width=1.3)
@@ -413,7 +423,7 @@ class ProcessDiagram(FloatLayout):
         _blit(c, _text("TQ-01", 16, True), *P(tx, ty + 0.03))
         _blit(c, _text("RESERVATÓRIO", 12, color=T.TEXT_SOFT), *P(tx, ty - 0.02))
         _blit(c, _text("V-1 dreno (manual)", 11, color=T.TEXT_SOFT), *P(tx + 0.012, 0.08), "left")
-        for y in [L["xv1_y"], *L["valves_y"]]:
+        for y in ([] if "xv1" in UNAVAILABLE else [L["xv1_y"]]) + L["valves_y"]:
             _blit(c, _text("ATM", 11, True, T.TEXT_SOFT), *P(L["atm_x"] + 0.002, y + 0.03), "right")
 
 
@@ -451,12 +461,12 @@ class TrendChart(Widget):
         super().__init__(**kw)
         self.series, self.limits, self.band = [], [], []
         self.t0 = self.t1 = None
-        self.relative = True
+        self.relative = False
         self.band_label = ""
         self._trig = Clock.create_trigger(self.redraw)
         self.bind(pos=self._trig, size=self._trig, stale=self._trig)
 
-    def set_data(self, series, limits=(), band=(), t0=None, t1=None, relative=True,
+    def set_data(self, series, limits=(), band=(), t0=None, t1=None, relative=False,
                  band_label=""):
         self.series, self.limits, self.band = list(series), list(limits), list(band)
         self.t0, self.t1, self.relative, self.band_label = t0, t1, relative, band_label
@@ -471,7 +481,7 @@ class TrendChart(Widget):
         if W < 20 or H < 20:
             return
         with c:
-            Color(*T.EQUIP_OFF)
+            Color(*T.SURFACE)
             Rectangle(pos=self.pos, size=self.size)
         ttex = _text(self.title, 14, True)
         _blit(c, ttex, self.x + 8, self.top - 14, "left")
@@ -497,7 +507,7 @@ class TrendChart(Widget):
         # faixa de estado (ex.: compressor ligado)
         if self.band:
             with c:
-                Color(0.80, 0.80, 0.80, 1)
+                Color(*T.BAND)
                 start = None
                 for t, on in self.band + [(t1, False)]:
                     if on and start is None:
@@ -511,7 +521,7 @@ class TrendChart(Widget):
         for v in _nice_ticks(lo, hi):
             yy = Y(v)
             with c:
-                Color(0.82, 0.82, 0.82, 1)
+                Color(*T.GRID)
                 Line(points=[x0, yy, x0 + W, yy], width=1)
             _blit(c, _text(f"{v:g}", 11, color=T.TEXT_SOFT), x0 - 6, yy, "right")
         _blit(c, _text(self.unit, 11, True, T.TEXT_SOFT), self.x + 6, self.top - 34, "left")
@@ -522,14 +532,14 @@ class TrendChart(Widget):
             t = t0 + span * i / nt
             xx = X(t)
             with c:
-                Color(0.82, 0.82, 0.82, 1)
+                Color(*T.GRID)
                 Line(points=[xx, y0, xx, y0 + H], width=1)
             if self.relative:
                 lab = f"{t - t1:.0f}"
             else:
                 lab = datetime.fromtimestamp(t).strftime("%H:%M:%S" if span < 86400 else "%d/%m %H:%M")
             _blit(c, _text(lab, 11, color=T.TEXT_SOFT), xx, y0 - 10)
-        xlabel = "tempo (s) — 0 = agora" if self.relative else "data/hora"
+        xlabel = "tempo (s) — 0 = agora" if self.relative else ("hora" if span < 86400 else "data/hora")
         _blit(c, _text(xlabel, 11, True, T.TEXT_SOFT), x0 + W / 2, self.y + 8)
         # limites
         for v, lab in self.limits:
@@ -538,7 +548,7 @@ class TrendChart(Widget):
                 with c:
                     Color(*T.LIMIT_LINE)
                     Line(points=[x0, yy, x0 + W, yy], width=1.3, dash_length=6, dash_offset=4)
-                _blit(c, _text(lab, 11, True, T.ALARM), x0 + W - 4, yy + 8, "right")
+                _blit(c, _text(lab, 11, True, T.LIMIT_LINE), x0 + W - 4, yy + 8, "right")
         # séries
         legend_x = self.x + 8 + ttex.size[0] + 24
         for i, (name, pts) in enumerate(self.series):
@@ -560,7 +570,7 @@ class TrendChart(Widget):
             legend_x += 30 + tex.size[0]
         if self.band and self.band_label:
             with c:
-                Color(0.80, 0.80, 0.80, 1)
+                Color(*T.BAND)
                 Rectangle(pos=(legend_x, self.top - 20), size=(18, 12))
             _blit(c, _text(self.band_label, 11, color=T.TEXT_SOFT), legend_x + 22, self.top - 14, "left")
         if self.stale:
