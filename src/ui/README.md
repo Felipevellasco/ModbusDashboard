@@ -1,7 +1,9 @@
 # Interface gráfica (camada de apresentação)
 
 Interface Kivy do supervisório do compressor / sistema pneumático, seguindo a ISA-101
-(base cinza neutra, cor só para anormalidade, estado sempre com texto).
+(base neutra, cor forte só para anormalidade, estado sempre com texto).
+Dois temas (aba Conexão): CLARO, o padrão, para ambiente iluminado e projetor, e ESCURO
+(estilo Darkly) para pouca luz. As cores ficam em `theme.py`.
 
 ## Telas
 
@@ -58,6 +60,6 @@ O contrato completo está em `interface.py`. Resumo:
 - Polaridade das válvulas: a aba "Compressor" diz Aberta = 0, a aba "Compressor_2" diz Aberta = 1.
 - FIT-02 e FIT-03: as duas abas trocam qual vazão é do ramo da XV-1. A tela segue a foto do
   supervisório original (FIT-02 no ramo da XV-1). Confirmar abrindo só a XV-1.
-- FV-01 (válvula proporcional) está oculta (`SHOW_FV01 = False` em `tags.py`), porque o enunciado
-  manda não mostrar item com defeito.
+- Itens com defeito ficam ocultos (`UNAVAILABLE` em `tags.py`), como pede o enunciado:
+  FV-01 (válvula proporcional), XV-1 e o FIT-02, que mede o ramo da XV-1.
 - Escala da pressão (0–10 kgf/cm²) e limites padrão (5–7) estão em `tags.py`.
