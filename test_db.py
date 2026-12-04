@@ -1,9 +1,11 @@
+"""Script de teste para validar a camada de persistência (SQLite + SQLAlchemy)."""
+
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
 
 # Garante que a pasta raiz do projeto esteja no sys.path
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from src.db import EventCategory, PersistenceService
 
@@ -37,6 +39,7 @@ def main() -> None:
             "corrente_media": 8.7,
         }
     )
+    assert m1.id is not None and m2.id is not None
     print(f"[OK] Medições salvas: {m1}, {m2}")
 
     # 2. Testa salvamento de eventos (save_operation)
@@ -50,13 +53,28 @@ def main() -> None:
         category="FAULT",
         message="Simulação de falha de sobrepressão",
     )
-    print(f"[OK] Operações salvas: {op1}, {op2}")
+    op3 = db.save_operation(
+        category=EventCategory.SYSTEM_LOG,
+        message="Inicialização do serviço de persistência",
+    )
+    assert op1.id is not None and op2.id is not None and op3.id is not None
+    print(f"[OK] Operações salvas: {op1}, {op2}, {op3}")
 
-    # 3. Testa consultas (get_states, get_operations, query_history)
-    estados = db.get_states(start=agora - timedelta(minutes=1), end=agora + timedelta(minutes=1))
+    # 3. Testa consultas (get_states, limit, get_operations, query_history)
+    estados = db.get_states(
+        start=agora - timedelta(minutes=1),
+        end=agora + timedelta(minutes=1),
+    )
+    assert len(estados) >= 2
     print(f"[OK] get_states retornou {len(estados)} registro(s).")
 
+    estado_limitado = db.get_states(limit=1)
+    assert len(estado_limitado) == 1
+    print("[OK] get_states com limit=1 validado.")
+
     falhas = db.get_operations(category="FAULT")
+    assert len(falhas) >= 1
+    assert all(op.category == EventCategory.FAULT for op in falhas)
     print(f"[OK] get_operations(FAULT) retornou {len(falhas)} registro(s).")
 
     historico_pressao = db.query_history(
@@ -64,7 +82,21 @@ def main() -> None:
         start=agora - timedelta(minutes=1),
         end=agora + timedelta(minutes=1),
     )
+    assert len(historico_pressao) >= 2
     print(f"[OK] query_history('pressao'): {historico_pressao}")
+
+    # 4. Testa tratamento de erro para variável inexistente
+    try:
+        db.query_history(
+            tag="variavel_inexistente",
+            start=agora - timedelta(minutes=1),
+            end=agora + timedelta(minutes=1),
+        )
+        raise AssertionError("Era esperado ValueError para tag inválida.")
+    except ValueError:
+        print("[OK] query_history rejeitou corretamente uma tag inválida (ValueError).")
+
+    print("\nTodos os testes da camada de persistência passaram!")
 
 
 if __name__ == "__main__":
