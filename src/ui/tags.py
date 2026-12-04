@@ -25,13 +25,28 @@ class TagInfo:
 P_SCALE_MIN = 0.0
 P_SCALE_MAX = 10.0
 
+# Alarme de pressão muito alta (segurança; independe do Pmáx da histerese). Confirmar.
+P_ALARM_HI = 9.0
+
+# Pedir confirmação ("Tem certeza?") antes de comandos. False = comando direto, um clique.
+CONFIRM_COMMANDS = False
+
+# Faixas de ajuste do acionamento.
+# Rampas: a planilha do CLP diz "10s a 60s" (co.ats48_acc / co.ats48_dcc).
+# Frequência: planilha "0 a 60Hz", mas o inversor tem frequência mínima de operação (~10 Hz).
+RAMP_MIN_S, RAMP_MAX_S = 10, 60
+FREQ_MIN_HZ, FREQ_MAX_HZ = 10.0, 60.0
+
 # Limites padrão da histerese (o operador altera na tela de Operação)
 P_MIN_DEFAULT = 5.0
 P_MAX_DEFAULT = 7.0
 
-# Válvula proporcional FV-01: o enunciado pede para NÃO mostrar itens com
-# defeito. Deixe False enquanto ela estiver indisponível na bancada.
-SHOW_FV01 = False
+# Itens com DEFEITO na bancada. O enunciado manda que não apareçam na interface.
+#   fv01  -> válvula proporcional eletropneumática (SMC VEF) não funciona
+#   xv1   -> válvula XV-1 não funciona (o ramo dela some do sinóptico)
+#   fit02 -> mede a vazão do ramo da XV-1 (FE-02 fica nesse ramo na bancada);
+#            sem a XV-1 ele não tem utilidade. Se voltar a funcionar, é só tirar daqui.
+UNAVAILABLE = {"fv01", "xv1", "fit02"}
 
 TAGS: dict[str, TagInfo] = {
     # --- Processo (variáveis prioritárias da tela principal original) ---
@@ -85,16 +100,25 @@ TAGS: dict[str, TagInfo] = {
 DRIVERS = {1: "SOFT-START", 2: "INVERSOR", 3: "DIRETA"}
 
 # Grupos de variáveis para tendência/histórico (mesma unidade no mesmo gráfico)
-TREND_GROUPS: dict[str, list[str]] = {
+_TREND_GROUPS_ALL: dict[str, list[str]] = {
     "Pressão (PIT-01)": ["pressao"],
-    "Vazões (FIT-02 / FIT-03)": ["fit02", "fit03"],
+    "Vazões": ["fit02", "fit03"],
     "Rotação do motor": ["encoder"],
     "Torque": ["torque"],
     "Correntes": ["corrente_r", "corrente_s", "corrente_t"],
     "Temperaturas do motor": ["temp_r", "temp_s", "temp_t", "temp_carc"],
     "Potência ativa": ["ativa_total"],
 }
+# Grupos de variáveis para tendência (mesma unidade no mesmo gráfico), sem itens com defeito
+TREND_GROUPS: dict[str, list[str]] = {}
+for _nome, _tags in _TREND_GROUPS_ALL.items():
+    _ok = [t_ for t_ in _tags if t_ not in UNAVAILABLE]
+    if _ok:
+        if _nome == "Vazões":
+            _nome = "Vazão (" + " / ".join(TAGS[t_].label for t_ in _ok) + ")"
+        TREND_GROUPS[_nome] = _ok
 
 # Variáveis gravadas pelo histórico (consultáveis na tela Histórico)
-HISTORY_VARS = ["pressao", "fit02", "fit03", "encoder", "torque", "corrente_media",
-                "ativa_total", "temp_r", "temp_s", "temp_t", "temp_carc"]
+HISTORY_VARS = [t_ for t_ in ("pressao", "fit02", "fit03", "encoder", "torque", "corrente_media",
+                              "ativa_total", "temp_r", "temp_s", "temp_t", "temp_carc")
+                if t_ not in UNAVAILABLE]

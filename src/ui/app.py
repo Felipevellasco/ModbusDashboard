@@ -27,13 +27,15 @@ from kivy.uix.popup import Popup
 
 from . import theme as T
 from . import widgets  # noqa: F401  (registra os widgets no Factory)
-from .tags import (DRIVERS, HISTORY_VARS, P_MAX_DEFAULT, P_MIN_DEFAULT,
-                   P_SCALE_MAX, P_SCALE_MIN, SHOW_FV01, TAGS, TREND_GROUPS)
+from .tags import (CONFIRM_COMMANDS, DRIVERS, FREQ_MAX_HZ, FREQ_MIN_HZ, HISTORY_VARS,
+                   P_ALARM_HI, P_MAX_DEFAULT, P_MIN_DEFAULT, P_SCALE_MAX, P_SCALE_MIN,
+                   RAMP_MAX_S, RAMP_MIN_S, TAGS, TREND_GROUPS, UNAVAILABLE)
 from .state import PlantState
 from .widgets import fmt_value
 
 CMD_TIMEOUT_S = 10.0        # tempo máximo para o retorno confirmar um comando
 TREND_KEEP_S = 1800         # quanto tempo de tendência fica em memória
+KV_FILE = os.path.join(os.path.dirname(__file__), "pneumatica.kv")
 PRESETS = {"CLP": ("10.15.30.182", 502), "SIMULADOR": ("127.0.0.1", 5020)}
 
 AUTO_TXT = {
@@ -99,7 +101,8 @@ class KivyUI(App):
     alarm_banner = StringProperty("")
 
     event_log = ListProperty([])
-    show_fv01 = BooleanProperty(SHOW_FV01)
+    theme_name = StringProperty(T.NOME)
+    hist_preset = NumericProperty(60)     # botão de período selecionado no histórico (0 = manual)
 
     def __init__(self, application=None, **kw):
         super().__init__(**kw)
@@ -110,12 +113,16 @@ class KivyUI(App):
         self.valve_failed = set()
         self._motor_cmd_t = 0.0
         self.trend_group = list(TREND_GROUPS)[1]
+        self.unavailable = UNAVAILABLE
         self.trend_window = 300
         self.p_scale = (P_SCALE_MIN, P_SCALE_MAX)
         self.tags = TAGS
         self.trend_groups = TREND_GROUPS
         self.history_vars = HISTORY_VARS
         self.colors = T
+        self.ramp_range = (RAMP_MIN_S, RAMP_MAX_S)
+        self.freq_range = (FREQ_MIN_HZ, FREQ_MAX_HZ)
+        self._motor_last = ""        # último comando manual já resolvido (texto)
 
     # ------------------------------------------------------------------ #
     # Ciclo de vida
@@ -123,10 +130,33 @@ class KivyUI(App):
     def build(self):
         Window.clearcolor = T.BG
         Window.minimum_width, Window.minimum_height = 1100, 680
-        root = Builder.load_file(os.path.join(os.path.dirname(__file__), "pneumatica.kv"))
+        root = Builder.load_file(KV_FILE)
         Clock.schedule_interval(self._tick, 0.5)
         Clock.schedule_interval(self._refresh_trends, 1.0)
         return root
+
+    def set_theme(self, nome):
+        """Troca o tema (claro/escuro) recriando as telas; dados e estado são mantidos."""
+        if nome == self.theme_name or not self.root:
+            return
+        T.apply(nome)
+        self.theme_name = nome
+        Window.clearcolor = T.BG
+        old = self.root
+        tela = old.ids.sm.current
+        conn = old.ids.conn.ids
+        campos = (conn.host_in.text, conn.port_in.text, conn.scan_in.text)
+        Builder.unload_file(KV_FILE)
+        new = Builder.load_file(KV_FILE)
+        Window.remove_widget(old)
+        self.root = new
+        Window.add_widget(new)
+        new.ids.sm.current = tela
+        c = new.ids.conn.ids
+        c.host_in.text, c.port_in.text, c.scan_in.text = campos
+        self._sync_equipment()
+        self._refresh_trends()
+        self.log_event(f"Tema {nome.upper()} aplicado")
 
     def on_start(self):
         self.log_event("Supervisório iniciado")
@@ -186,8 +216,11 @@ class KivyUI(App):
         if any(s is not None for s in st):
             run = any(bool(s) for s in st if s is not None)
             if self.running is not None and run != self.running:
-                self.log_event(f"Compressor {'LIGADO' if run else 'DESLIGADO'} (retorno)")
+                quem = "automático" if self.auto_enabled else "retorno"
+                self.log_event(f"Compressor {'LIGADO' if run else 'DESLIGADO'} ({quem})")
             self.running = run
+        self._resolve_motor_cmd()
+        self._resolve_valve_cmds()
         self.run_band.append((now, bool(self.running)))
         while self.run_band and self.run_band[0][0] < now - TREND_KEEP_S:
             self.run_band.popleft()
@@ -204,6 +237,9 @@ class KivyUI(App):
                                "alarme" if readings["auto_state"] == "FAULT" else "info")
             self.auto_state = readings["auto_state"]
             self.auto_enabled = self.auto_state != "DISABLED"
+            if self.auto_enabled and self.motor_cmd is not None:
+                # o automático assume o compressor: descarta pedido manual pendente
+                self.motor_cmd, self.motor_cmd_failed, self._motor_last = None, False, ""
         if "pressostato" in readings:
             self.pressostato = bool(readings["pressostato"])
         if "t_min_restante" in readings:
@@ -257,7 +293,7 @@ class KivyUI(App):
         return AUTO_TXT.get(s, s)
 
     def ev_color(self, level):
-        return {"alarme": T.ALARM, "aviso": (0.55, 0.38, 0), "info": T.TEXT}.get(level, T.TEXT)
+        return {"alarme": T.ALARM, "aviso": T.WARN, "info": T.TEXT}.get(level, T.TEXT)
 
     # ------------------------------------------------------------------ #
     # Supervisão local: dado desatualizado, timeout de comando, alarmes
@@ -274,13 +310,9 @@ class KivyUI(App):
             if now - self._motor_cmd_t > CMD_TIMEOUT_S:
                 self.motor_cmd_failed = True
                 self.log_event("Comando do compressor sem confirmação do equipamento", "alarme")
+        self._resolve_valve_cmds()
         for n, (want, t) in list(self.valve_cmd.items()):
-            got = self.values.get(f"xv{n}")
-            if got is not None and bool(got) == want:
-                self.log_event(f"XV-{n} {'ABERTA' if want else 'FECHADA'} (retorno)")
-                del self.valve_cmd[n]
-                self.valve_failed.discard(n)
-            elif now - t > CMD_TIMEOUT_S and n not in self.valve_failed:
+            if now - t > CMD_TIMEOUT_S and n not in self.valve_failed:
                 self.valve_failed.add(n)
                 self.log_event(f"XV-{n}: comando sem confirmação", "alarme")
         self._update_permissions()
@@ -293,16 +325,18 @@ class KivyUI(App):
     def _check_alarms(self):
         p = self.values.get("pressao")
         msgs = []
+        # alarme de pressão: pressostato ou limite de segurança fixo (NÃO o Pmáx da histerese,
+        # que é ajuste de operação; passar um pouco do Pmáx é normal no automático)
         self.pressure_alarm = bool(self.values.get("pressostato")) or (
-            p is not None and p > self.p_max + 0.5)
+            p is not None and p > P_ALARM_HI)
         if self.comm_state != "CONECTADO":
             msgs.append(f"COMUNICAÇÃO {self.comm_state} — leituras desatualizadas, comandos bloqueados")
         elif self.stale:
             msgs.append("SEM DADOS NOVOS — leituras desatualizadas, comandos bloqueados")
         if self.values.get("pressostato"):
             msgs.append("PRESSOSTATO: PRESSÃO ALTA")
-        elif p is not None and p > self.p_max + 0.5:
-            msgs.append(f"PRESSÃO ACIMA DE Pmáx ({p:.2f} kgf/cm²)")
+        elif p is not None and p > P_ALARM_HI:
+            msgs.append(f"PRESSÃO MUITO ALTA ({p:.2f} kgf/cm²)")
         if self.motor_cmd_failed:
             msgs.append("COMPRESSOR NÃO CONFIRMOU O COMANDO")
         if self.valve_failed:
@@ -330,21 +364,31 @@ class KivyUI(App):
             w.enabled = self.can_command
         comp = ids.comp
         comp.state = self.running
-        comp.cmd = self.motor_cmd if (self.motor_cmd is not None and self.motor_cmd != self.running) else None
+        comp.cmd = self.motor_cmd
         comp.cmd_failed = self.motor_cmd_failed
         comp.stale = stale
         # textos comando x retorno
         if self.motor_cmd is None:
-            self.motor_cmd_txt = "—"
+            self.motor_cmd_txt = self._motor_last or "—"
         else:
             self.motor_cmd_txt = "LIGAR" if self.motor_cmd else "DESLIGAR"
-            if self.motor_cmd_failed:
-                self.motor_cmd_txt += "  (SEM CONFIRMAÇÃO)"
-            elif self.motor_cmd != self.running:
-                self.motor_cmd_txt += "  (aguardando…)"
-            else:
-                self.motor_cmd_txt += "  (confirmado)"
+            self.motor_cmd_txt += "  (SEM CONFIRMAÇÃO)" if self.motor_cmd_failed else "  (enviado, aguardando)"
         self.motor_fb_txt = "—" if self.running is None else ("LIGADO" if self.running else "DESLIGADO")
+
+    def _resolve_valve_cmds(self):
+        """Pedido de válvula confirmado pela leitura (update): sai da lista de pendentes."""
+        for n, (want, _t) in list(self.valve_cmd.items()):
+            got = self.values.get(f"xv{n}")
+            if got is not None and bool(got) == want:
+                self.log_event(f"XV-{n} {'ABERTA' if want else 'FECHADA'} (retorno)")
+                del self.valve_cmd[n]
+                self.valve_failed.discard(n)
+
+    def _resolve_motor_cmd(self):
+        """Pedido manual confirmado pelo update(): para de acompanhar (não gera alarme depois)."""
+        if self.motor_cmd is not None and self.running == self.motor_cmd:
+            self._motor_last = ("LIGAR" if self.motor_cmd else "DESLIGAR") + "  (confirmado)"
+            self.motor_cmd, self.motor_cmd_failed = None, False
 
     # ------------------------------------------------------------------ #
     # Ações do operador
@@ -375,10 +419,16 @@ class KivyUI(App):
         if on and not self.driver_fb and not self.driver_cmd:
             self.log_event("Selecione o tipo de partida antes de ligar", "aviso")
             return
-        txt = "LIGAR o compressor?" if on else "DESLIGAR o compressor?"
-        ConfirmPopup("Comando do compressor", txt, lambda: self._do_motor(on)).open()
+        if CONFIRM_COMMANDS:
+            txt = "LIGAR o compressor?" if on else "DESLIGAR o compressor?"
+            ConfirmPopup("Comando do compressor", txt, lambda: self._do_motor(on)).open()
+        else:
+            self._do_motor(on)
 
     def _do_motor(self, on):
+        if self.running is not None and self.running == on:
+            self.log_event(f"Compressor já está {'LIGADO' if on else 'DESLIGADO'}", "aviso")
+            return
         if self._app("start_compressor" if on else "stop_compressor"):
             self.motor_cmd, self._motor_cmd_t, self.motor_cmd_failed = on, time.time(), False
             self.log_event(f"Solicitado: {'LIGAR' if on else 'DESLIGAR'} compressor")
@@ -406,6 +456,10 @@ class KivyUI(App):
         if self._blocked():
             return
         acc, dcc = int(round(acc)), int(round(dcc))
+        lo, hi = self.ramp_range
+        if not (lo <= acc <= hi and lo <= dcc <= hi):
+            self.log_event(f"Rampas fora da faixa ({lo}–{hi} s)", "aviso")
+            return
         if self._app("set_ramps", acc, dcc):
             self.log_event(f"Solicitado: rampas acel. {acc} s / desacel. {dcc} s")
 
@@ -413,16 +467,28 @@ class KivyUI(App):
         if self._blocked():
             return
         hz = round(float(hz), 1)
+        lo, hi = self.freq_range
+        if not (lo <= hz <= hi):
+            self.log_event(f"Frequência fora da faixa ({lo:g}–{hi:g} Hz)", "aviso")
+            return
         if self._app("set_inverter_freq", hz):
             self.log_event(f"Solicitado: frequência do inversor {hz:.1f} Hz")
 
     def valve_pressed(self, n):
+        if f"xv{n}" in UNAVAILABLE:
+            return
         if self._blocked():
             return
         cur = self.values.get(f"xv{n}")
         want = not bool(cur) if cur is not None else True
-        txt = f"{'ABRIR' if want else 'FECHAR'} a válvula XV-{n}?"
-        ConfirmPopup(f"Válvula XV-{n}", txt, lambda: self._do_valve(n, want)).open()
+        if n in self.valve_cmd:
+            self.log_event(f"XV-{n}: aguardando retorno do comando anterior", "aviso")
+            return
+        if CONFIRM_COMMANDS:
+            txt = f"{'ABRIR' if want else 'FECHAR'} a válvula XV-{n}?"
+            ConfirmPopup(f"Válvula XV-{n}", txt, lambda: self._do_valve(n, want)).open()
+        else:
+            self._do_valve(n, want)
 
     def _do_valve(self, n, want):
         if self._app("set_valve", n, want):
@@ -455,10 +521,13 @@ class KivyUI(App):
         if want and not (self.driver_fb or self.driver_cmd):
             self.log_event("Selecione o tipo de partida antes do modo automático", "aviso")
             return
-        txt = ("ATIVAR o controle automático por faixa de pressão?\n"
-               f"Liga em {self.p_min:.2f} e desliga em {self.p_max:.2f} kgf/cm²") if want \
-            else "DESATIVAR o controle automático?"
-        ConfirmPopup("Controle automático", txt, lambda: self._do_auto(want)).open()
+        if CONFIRM_COMMANDS:
+            txt = ("ATIVAR o controle automático por faixa de pressão?\n"
+                   f"Liga em {self.p_min:.2f} e desliga em {self.p_max:.2f} kgf/cm²") if want \
+                else "DESATIVAR o controle automático?"
+            ConfirmPopup("Controle automático", txt, lambda: self._do_auto(want)).open()
+        else:
+            self._do_auto(want)
 
     def _do_auto(self, want):
         if self._app("set_auto", want):
@@ -521,6 +590,7 @@ class KivyUI(App):
     # Histórico
     # ------------------------------------------------------------------ #
     def history_preset(self, minutes):
+        self.hist_preset = minutes
         ids = self.root.ids.hist.ids
         end = datetime.now()
         ids.h_end.text = end.strftime("%d/%m/%Y %H:%M")

@@ -116,7 +116,13 @@ class FakeApplication:
 
     def set_auto(self, enabled):
         with self._lock:
-            self.auto = "OFF" if enabled else "DISABLED"
+            if not enabled:
+                self.auto = "DISABLED"
+            else:
+                # começa no estado que corresponde ao compressor AGORA: se já está ligado,
+                # entra em ON (vai desligar no Pmáx); se desligado, entra em OFF.
+                self.auto = "ON" if self.running else "OFF"
+                self.t_change = 0.0   # não segura pelo tempo mínimo na entrada
 
     def set_pressure_limits(self, pmin, pmax):
         self.p_min, self.p_max = pmin, pmax
