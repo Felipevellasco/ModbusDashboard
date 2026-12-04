@@ -281,12 +281,22 @@ class _Equipment(ButtonBehavior, Widget):
 
 
 class ValveSymbol(_Equipment):
-    """Válvula on/off. state True = ABERTA (claro), False = FECHADA (preenchida escura).
+    """Válvula. state True = ABERTA (claro), False = FECHADA (preenchida escura).
 
+    kind "onoff" (atuador retangular, XV) ou "control" (atuador em cúpula, FV).
+    out_of_service: equipamento com defeito — desenhado em cinza tracejado, com a
+    etiqueta "FORA DE OPERAÇÃO" e sem estado/comando.
     O widget ocupa só o símbolo (área de toque); nome acima e caixa de estado à direita.
     """
+    kind = StringProperty("onoff")
+    out_of_service = BooleanProperty(False)
+
+    def on_out_of_service(self, *_):
+        self._trig()
 
     def status_text(self):
+        if self.out_of_service:
+            return "FORA DE OPERAÇÃO"
         if self.state is None:
             return "---"
         return "ABERTA" if self.state else "FECHADA"
@@ -299,23 +309,48 @@ class ValveSymbol(_Equipment):
         c.clear()
         cx, cy = self.center_x, self.center_y - 6
         w, h = 44, 24
+        oos = self.out_of_service
         fill = T.EQUIP_OFF if self.state else T.EQUIP_ON
-        if self.state is None:
-            fill = T.UNKNOWN
+        if self.state is None or oos:
+            fill = T.UNKNOWN if not oos else T.PANEL
+        line = T.TEXT_SOFT if oos else T.LINE
+        dash = dict(dash_length=4, dash_offset=3) if oos else {}
+        lw = 1 if oos else 1.2          # o tracejado do Kivy só funciona com largura 1
         with c:
             Color(*T.PANEL)
             Rectangle(pos=(cx - w / 2 - 2, cy - h / 2 - 2), size=(w + 4, h + 4))
             Color(*fill)
             Triangle(points=[cx - w / 2, cy - h / 2, cx - w / 2, cy + h / 2, cx, cy])
             Triangle(points=[cx + w / 2, cy - h / 2, cx + w / 2, cy + h / 2, cx, cy])
-            Color(*T.LINE)
+            Color(*line)
             Line(points=[cx - w / 2, cy - h / 2, cx - w / 2, cy + h / 2, cx, cy,
                          cx + w / 2, cy - h / 2, cx + w / 2, cy + h / 2, cx, cy,
-                         cx - w / 2, cy - h / 2], width=1.2)
-            Line(points=[cx, cy, cx, cy + h * 0.8], width=1.2)       # haste
-            Line(rectangle=(cx - 9, cy + h * 0.8, 18, 8), width=1.2)  # atuador
-        _blit(c, _text(self.name, 13, True), cx, cy + h * 0.8 + 18)
-        self._status_box(cx + w / 2 + 52, cy)
+                         cx - w / 2, cy - h / 2], width=lw, **dash)
+            Line(points=[cx, cy, cx, cy + h * 0.8], width=lw, **dash)   # haste
+            if self.kind == "control":                                   # atuador em cúpula
+                Line(ellipse=(cx - 11, cy + h * 0.8 - 9, 22, 18, -90, 90), width=lw)
+                Line(points=[cx - 11, cy + h * 0.8, cx + 11, cy + h * 0.8], width=lw)
+            else:                                                        # atuador on/off
+                Line(rectangle=(cx - 9, cy + h * 0.8, 18, 8), width=lw, **dash)
+            if oos:                                                      # risco diagonal
+                Color(*T.TEXT_SOFT)
+                Line(points=[cx - w / 2 - 4, cy - h / 2 - 4, cx + w / 2 + 4, cy + h / 2 + 4], width=1.3)
+        _blit(c, _text(self.name, 13, True, T.TEXT_SOFT if oos else T.TEXT), cx, cy + h * 0.8 + 18)
+        if oos:
+            tex = _text("FORA DE OPERAÇÃO", 11, True, T.TEXT_SOFT)
+            tw, th = tex.size[0] + 12, tex.size[1] + 6
+            if self.kind == "control":      # etiqueta embaixo (à direita fica o FIT-02)
+                bx, by = cx - tw / 2, cy - h / 2 - 10 - th
+            else:                           # etiqueta à direita, como o estado das XV
+                bx, by = cx + w / 2 + 12, cy - th / 2
+            with c:
+                Color(*T.PANEL)
+                Rectangle(pos=(bx, by), size=(tw, th))
+                Color(*T.BORDER)
+                Line(rectangle=(bx, by, tw, th), width=1, dash_length=4, dash_offset=3)
+            _blit(c, tex, bx + 6, by + th / 2, "left")
+        else:
+            self._status_box(cx + w / 2 + 52, cy)
         if not self.enabled:
             with c:
                 Color(0.5, 0.5, 0.5, 0.35)

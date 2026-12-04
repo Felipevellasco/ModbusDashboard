@@ -173,13 +173,24 @@
                 size: dp(150), dp(18)
                 pos_hint: {'center_x': 0.36, 'center_y': 0.73}
             # ---------------- vazões ----------------
+            ValveSymbol:
+                id: fv01
+                name: 'FV-01'
+                kind: 'control'
+                out_of_service: 'fv01' in app.out_of_service
+                size_hint: None, None
+                size: dp(56), dp(56)
+                pos_hint: {'center_x': 0.545, 'center_y': 0.92}
+                opacity: 0 if ('fv01' in app.unavailable or 'xv1' in app.unavailable) else 1
+                disabled: 'fv01' in app.unavailable or 'xv1' in app.unavailable
+                on_release: app.show_out_of_service('fv01') if 'fv01' in app.out_of_service else None
             ValueBox:
                 tag: 'fit02'
                 size_hint: None, None
                 size: dp(130), dp(46)
                 opacity: 0 if 'fit02' in app.unavailable else 1
                 disabled: 'fit02' in app.unavailable
-                pos_hint: {'center_x': 0.615, 'center_y': 0.92}
+                pos_hint: {'center_x': 0.655, 'center_y': 0.92}
             ValueBox:
                 tag: 'fit03'
                 size_hint: None, None
@@ -193,6 +204,7 @@
                 size: dp(56), dp(56)
                 opacity: 0 if 'xv1' in app.unavailable else 1
                 disabled: 'xv1' in app.unavailable
+                out_of_service: 'xv1' in app.out_of_service
                 pos_hint: {'center_x': 0.76, 'center_y': 0.92}
                 on_release: app.valve_pressed(1)
             ValveSymbol:

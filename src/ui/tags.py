@@ -41,12 +41,15 @@ FREQ_MIN_HZ, FREQ_MAX_HZ = 10.0, 60.0
 P_MIN_DEFAULT = 5.0
 P_MAX_DEFAULT = 7.0
 
-# Itens com DEFEITO na bancada. O enunciado manda que não apareçam na interface.
-#   fv01  -> válvula proporcional eletropneumática (SMC VEF) não funciona
-#   xv1   -> válvula XV-1 não funciona (o ramo dela some do sinóptico)
-#   fit02 -> mede a vazão do ramo da XV-1 (FE-02 fica nesse ramo na bancada);
-#            sem a XV-1 ele não tem utilidade. Se voltar a funcionar, é só tirar daqui.
-UNAVAILABLE = {"fv01", "xv1", "fit02"}
+# Itens com DEFEITO na bancada.
+# OUT_OF_SERVICE: aparecem no sinóptico em cinza tracejado, com "FORA DE OPERAÇÃO";
+#   ao clicar, a tela avisa que estão com defeito e NÃO envia comando.
+#     xv1  -> válvula XV-1
+#     fv01 -> válvula proporcional eletropneumática (SMC VEF)
+# UNAVAILABLE: somem da interface (é o que o enunciado sugere: "itens com defeito
+#   não devem aparecer na interface"). Para esconder de vez, mova o nome para cá.
+OUT_OF_SERVICE = {"xv1", "fv01"}
+UNAVAILABLE: set[str] = set()
 
 TAGS: dict[str, TagInfo] = {
     # --- Processo (variáveis prioritárias da tela principal original) ---

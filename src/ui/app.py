@@ -29,7 +29,7 @@ from . import theme as T
 from . import widgets  # noqa: F401  (registra os widgets no Factory)
 from .tags import (CONFIRM_COMMANDS, DRIVERS, FREQ_MAX_HZ, FREQ_MIN_HZ, HISTORY_VARS,
                    P_ALARM_HI, P_MAX_DEFAULT, P_MIN_DEFAULT, P_SCALE_MAX, P_SCALE_MIN,
-                   RAMP_MAX_S, RAMP_MIN_S, TAGS, TREND_GROUPS, UNAVAILABLE)
+                   OUT_OF_SERVICE, RAMP_MAX_S, RAMP_MIN_S, TAGS, TREND_GROUPS, UNAVAILABLE)
 from .state import PlantState
 from .widgets import fmt_value
 
@@ -114,6 +114,7 @@ class KivyUI(App):
         self._motor_cmd_t = 0.0
         self.trend_group = list(TREND_GROUPS)[1]
         self.unavailable = UNAVAILABLE
+        self.out_of_service = OUT_OF_SERVICE
         self.trend_window = 300
         self.p_scale = (P_SCALE_MIN, P_SCALE_MAX)
         self.tags = TAGS
@@ -356,6 +357,9 @@ class KivyUI(App):
         stale = self.stale
         for n in range(1, 7):
             w = ids[f"xv{n}"]
+            if f"xv{n}" in OUT_OF_SERVICE:
+                w.out_of_service, w.state, w.cmd = True, None, None
+                continue
             got = self.values.get(f"xv{n}")
             w.state = None if got is None else bool(got)
             w.cmd = self.valve_cmd[n][0] if n in self.valve_cmd else None
@@ -474,8 +478,26 @@ class KivyUI(App):
         if self._app("set_inverter_freq", hz):
             self.log_event(f"Solicitado: frequência do inversor {hz:.1f} Hz")
 
+    def show_out_of_service(self, tag):
+        """Equipamento com defeito: só informa, nunca envia comando."""
+        nome = tag.upper().replace("XV", "XV-").replace("FV", "FV-")
+        self.log_event(f"{nome} fora de operação (defeito na bancada): comando não enviado", "aviso")
+        box = BoxLayout(orientation="vertical", padding=12, spacing=12)
+        box.add_widget(Label(text=f"{nome} está FORA DE OPERAÇÃO\n(defeito na bancada).\n\n"
+                                  "Nenhum comando é enviado para este equipamento.",
+                             halign="center"))
+        ok = Button(text="OK", bold=True, size_hint_y=None, height=44)
+        box.add_widget(ok)
+        pop = Popup(title=nome, content=box, size_hint=(None, None), size=(380, 230))
+        ok.bind(on_release=lambda *_: pop.dismiss())
+        pop.open()
+
     def valve_pressed(self, n):
-        if f"xv{n}" in UNAVAILABLE:
+        tag = f"xv{n}"
+        if tag in UNAVAILABLE:
+            return
+        if tag in OUT_OF_SERVICE:
+            self.show_out_of_service(tag)
             return
         if self._blocked():
             return
