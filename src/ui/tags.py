@@ -42,14 +42,17 @@ P_MIN_DEFAULT = 5.0
 P_MAX_DEFAULT = 7.0
 
 # Itens com DEFEITO na bancada.
-# OUT_OF_SERVICE: aparecem no sinóptico em cinza tracejado, com "FORA DE OPERAÇÃO";
-#   ao clicar, a tela avisa que estão com defeito e NÃO envia comando.
-#     xv1  -> válvula XV-1
-#     fv01 -> válvula proporcional eletropneumática (SMC VEF)
-# UNAVAILABLE: somem da interface (é o que o enunciado sugere: "itens com defeito
-#   não devem aparecer na interface"). Para esconder de vez, mova o nome para cá.
-OUT_OF_SERVICE = {"xv1", "fv01"}
-UNAVAILABLE: set[str] = set()
+# Enunciado (pág. 13, "Equipamentos indisponíveis"): "Itens com defeito, como válvulas
+# proporcionais, não devem aparecer na interface."
+# UNAVAILABLE: somem da interface e não recebem comando.
+#     xv1   -> válvula XV-1 (o ramo dela some do sinóptico)
+#     fv01  -> válvula proporcional eletropneumática (SMC VEF)
+#     fit02 -> mede a vazão do ramo da XV-1 (FE-02); sem a XV-1 não tem utilidade
+# OUT_OF_SERVICE: alternativa — aparecem em cinza tracejado com "FORA DE OPERAÇÃO"
+#   e um aviso ao clicar, sem enviar comando. Vazio por padrão.
+# Se algum item voltar a funcionar, é só tirar o nome daqui.
+UNAVAILABLE = {"xv1", "fv01", "fit02"}
+OUT_OF_SERVICE: set[str] = set()
 
 TAGS: dict[str, TagInfo] = {
     # --- Processo (variáveis prioritárias da tela principal original) ---

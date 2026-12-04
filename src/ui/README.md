@@ -60,8 +60,8 @@ O contrato completo está em `interface.py`. Resumo:
 - Polaridade das válvulas: a aba "Compressor" diz Aberta = 0, a aba "Compressor_2" diz Aberta = 1.
 - FIT-02 e FIT-03: as duas abas trocam qual vazão é do ramo da XV-1. A tela segue a foto do
   supervisório original (FIT-02 no ramo da XV-1). Confirmar abrindo só a XV-1.
-- Itens com defeito (XV-1 e FV-01, a válvula proporcional) aparecem em cinza tracejado com
-  "FORA DE OPERAÇÃO"; ao clicar, a tela avisa e não envia comando (`OUT_OF_SERVICE` em `tags.py`).
-  O enunciado diz que itens com defeito "não devem aparecer": para escondê-los de vez,
-  mova os nomes para `UNAVAILABLE`.
+- Itens com defeito não aparecem na interface, como pede o enunciado (pág. 13):
+  XV-1, FV-01 (válvula proporcional) e FIT-02, que mede o ramo da XV-1
+  (`UNAVAILABLE` em `tags.py`). Alternativa: `OUT_OF_SERVICE` mostra em cinza com
+  "FORA DE OPERAÇÃO" e aviso ao clicar.
 - Escala da pressão (0–10 kgf/cm²) e limites padrão (5–7) estão em `tags.py`.
