@@ -3,8 +3,8 @@ from dataclasses import dataclass
 from enum import Enum, IntEnum, auto
 from typing import Any, Optional
 
-from domain.models import PlantSnapshot
-from transport import ExModbusClient
+from src.domain.models import PlantSnapshot
+from src.communications.transport import ExModbusClient
 
 
 class RegType(IntEnum):
@@ -57,6 +57,9 @@ class CompressorReg(Enum):
 
     # Comandos e setpoints
     ATV31_SPEED = RegSpec(1313, RegType.X4, div=10.0)
+    ATS48_ACC = RegSpec(1317, RegType.X4)
+    ATS48_DCC = RegSpec(1318, RegType.X4)
+
     CMD_ATV31 = RegSpec(1312, RegType.X4)  # 1=Liga, 0=Desliga, 2=Reset
     CMD_ATS48 = RegSpec(1316, RegType.X4)  # 1=Liga, 0=Desliga, 2=Reset
     CMD_TESYS = RegSpec(1319, RegType.X4)  # 1=Liga, 0=Desliga, 2=Reset
@@ -191,6 +194,7 @@ class EquipmentService:
         starters = self._read_block(
             CompressorReg.STATUS_ATS48, CompressorReg.STATUS_TESYS
         )
+        drive_cfg = self._read_block(CompressorReg.ATV31_SPEED, CompressorReg.ATS48_DCC)
 
         valve_word = int(status_blk[CompressorReg.XV1])
         valve_regs = (
@@ -212,7 +216,7 @@ class EquipmentService:
             high_pressure_alarm=bool(status_blk[CompressorReg.HIGH_PRESSURE_ALARM]),
             flow_fit02=float(proc_floats[CompressorReg.FLOW_FIT02]),
             flow_fit03=float(proc_floats[CompressorReg.FLOW_FIT03]),
-            motor_rpm_hz=float(self._read_sync(CompressorReg.ENCODER_HZ)),
+            motor_rpm=float(self._read_sync(CompressorReg.ENCODER_HZ)),
             torque=float(self._read_sync(CompressorReg.TORQUE)),
             temp_r=float(temps[CompressorReg.TEMP_R]),
             temp_s=float(temps[CompressorReg.TEMP_S]),
@@ -230,4 +234,7 @@ class EquipmentService:
             inverter_on=bool(starters[CompressorReg.STATUS_ATV31]),
             direct_starter_on=bool(starters[CompressorReg.STATUS_TESYS]),
             valves=valves,
+            inverter_freq=float(drive_cfg[CompressorReg.ATV31_SPEED]),
+            ramp_acc=int(drive_cfg[CompressorReg.ATS48_ACC]),
+            ramp_dcc=int(drive_cfg[CompressorReg.ATS48_DCC]),
         )

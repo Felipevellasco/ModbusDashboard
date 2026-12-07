@@ -8,7 +8,7 @@ class PlantSnapshot:
     high_pressure_alarm: bool = False
     flow_fit02: float = 0.0
     flow_fit03: float = 0.0
-    motor_rpm_hz: float = 0.0
+    motor_rpm: float = 0.0
     torque: float = 0.0
 
     # Sensores de temperatura
@@ -26,7 +26,7 @@ class PlantSnapshot:
     power_active_total: int = 0
     demand_current: float = 0.0
 
-    # Starter & Valve States
+    # Starter e válvulas
     selected_driver: int = 0
     soft_starter_on: bool = False
     inverter_on: bool = False
@@ -34,6 +34,11 @@ class PlantSnapshot:
     valves: dict[str, bool] = field(
         default_factory=lambda: {f"xv{i}": False for i in range(1, 7)}
     )
+
+    # Parâmetros de partida e inversor
+    inverter_freq: float = 60.0
+    ramp_acc: int = 10
+    ramp_dcc: int = 10
 
     @property
     def compressor_on(self) -> bool:
