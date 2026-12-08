@@ -128,16 +128,24 @@
                 size: dp(150), dp(130)
                 pos_hint: {'center_x': 0.12, 'center_y': 0.43}
                 on_release: Factory.CompressorPopup().open()
+            Label:
+                text: 'Motor: %s' % app.motor_name(app.motor_sel_fb)
+                color: T.STALE if app.stale else T.TEXT
+                bold: True
+                font_size: '12sp'
+                size_hint: None, None
+                size: dp(140), dp(16)
+                pos_hint: {'center_x': 0.12, 'center_y': 0.305}
             ValueBox:
                 tag: 'encoder'
                 size_hint: None, None
                 size: dp(120), dp(46)
-                pos_hint: {'center_x': 0.12, 'center_y': 0.25}
+                pos_hint: {'center_x': 0.12, 'center_y': 0.235}
             ValueBox:
                 tag: 'torque'
                 size_hint: None, None
                 size: dp(120), dp(46)
-                pos_hint: {'center_x': 0.12, 'center_y': 0.15}
+                pos_hint: {'center_x': 0.12, 'center_y': 0.145}
             # ---------------- pressão ----------------
             PressureBar:
                 size_hint: None, None
@@ -242,6 +250,23 @@
                 size: dp(56), dp(56)
                 pos_hint: {'center_x': 0.76, 'center_y': 0.20}
                 on_release: app.valve_pressed(6)
+            # ---------------- todas as válvulas (ensaios) ----------------
+            Btn:
+                text: 'ABRIR TODAS'
+                font_size: '12sp'
+                disabled: not app.can_command
+                size_hint: None, None
+                size: dp(130), dp(32)
+                pos_hint: {'center_x': 0.80, 'center_y': 0.115}
+                on_release: app.set_all_valves(True)
+            Btn:
+                text: 'FECHAR TODAS'
+                font_size: '12sp'
+                disabled: not app.can_command
+                size_hint: None, None
+                size: dp(130), dp(32)
+                pos_hint: {'center_x': 0.915, 'center_y': 0.115}
+                on_release: app.set_all_valves(False)
             # ---------------- rodapé: automático e partidas ----------------
             Btn:
                 text: 'AUTOMÁTICO: %s' % app.auto_txt(app.auto_state)
@@ -460,6 +485,27 @@
                     Panel:
                         spacing: dp(8)
                         H:
+                            text: 'MOTOR DO COMPRESSOR'
+                        Row:
+                            height: dp(42)
+                            TBtn:
+                                text: 'MOTOR VERDE'
+                                group: 'mot'
+                                state: 'down' if app.motor_sel_cmd == 1 else 'normal'
+                                disabled: not app.can_command or bool(app.running)
+                                on_release: app.select_motor(1)
+                            TBtn:
+                                text: 'MOTOR AZUL'
+                                group: 'mot'
+                                state: 'down' if app.motor_sel_cmd == 2 else 'normal'
+                                disabled: not app.can_command or bool(app.running)
+                                on_release: app.select_motor(2)
+                        Txt:
+                            text: 'Solicitado: %s      Confirmado (CLP): %s' % (app.motor_name(app.motor_sel_cmd), app.motor_name(app.motor_sel_fb))
+                            size_hint_y: None
+                            height: dp(24)
+                            color: T.WARN if app.motor_sel_cmd and app.motor_sel_cmd != app.motor_sel_fb else T.TEXT
+                        H:
                             text: 'TIPO DE PARTIDA'
                         Row:
                             height: dp(42)
@@ -487,7 +533,7 @@
                             height: dp(24)
                             color: T.WARN if app.driver_cmd and app.driver_cmd != app.driver_fb else T.TEXT
                         Txt:
-                            text: 'Troca de partida só com o compressor desligado.'
+                            text: 'Troca de motor e de partida só com o compressor desligado.'
                             color: T.TEXT_SOFT
                             font_size: '12sp'
                             size_hint_y: None

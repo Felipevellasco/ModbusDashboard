@@ -27,7 +27,7 @@ from kivy.uix.popup import Popup
 
 from . import theme as T
 from . import widgets  # noqa: F401  (registra os widgets no Factory)
-from .tags import (CONFIRM_COMMANDS, DRIVERS, FREQ_MAX_HZ, FREQ_MIN_HZ, HISTORY_VARS,
+from .tags import (CONFIRM_COMMANDS, DRIVERS, MOTORS, FREQ_MAX_HZ, FREQ_MIN_HZ, HISTORY_VARS,
                    P_ALARM_HI, P_MAX_DEFAULT, P_MIN_DEFAULT, P_SCALE_MAX, P_SCALE_MIN,
                    OUT_OF_SERVICE, RAMP_MAX_S, RAMP_MIN_S, TAGS, TREND_GROUPS, UNAVAILABLE)
 from .state import PlantState
@@ -88,6 +88,8 @@ class KivyUI(App):
     motor_cmd_failed = BooleanProperty(False)
     driver_cmd = NumericProperty(0)
     driver_fb = NumericProperty(0)
+    motor_sel_cmd = NumericProperty(0)    # motor pedido (1 verde, 2 azul)
+    motor_sel_fb = NumericProperty(0)     # motor confirmado (co.tipo_motor)
 
     # ---- controle automático ----
     auto_state = StringProperty("DISABLED")
@@ -124,6 +126,7 @@ class KivyUI(App):
         self.ramp_range = (RAMP_MIN_S, RAMP_MAX_S)
         self.freq_range = (FREQ_MIN_HZ, FREQ_MAX_HZ)
         self._motor_last = ""        # último comando manual já resolvido (texto)
+        self._hist_last = None       # última consulta do histórico (para redesenhar)
 
     # ------------------------------------------------------------------ #
     # Ciclo de vida
@@ -147,6 +150,9 @@ class KivyUI(App):
         tela = old.ids.sm.current
         conn = old.ids.conn.ids
         campos = (conn.host_in.text, conn.port_in.text, conn.scan_in.text)
+        h = old.ids.hist.ids
+        hist = (h.h_var.text, h.h_start.text, h.h_end.text, h.h_status.text)
+        sub = old.ids.compd.ids.csm.current
         Builder.unload_file(KV_FILE)
         new = Builder.load_file(KV_FILE)
         Window.remove_widget(old)
@@ -155,6 +161,11 @@ class KivyUI(App):
         new.ids.sm.current = tela
         c = new.ids.conn.ids
         c.host_in.text, c.port_in.text, c.scan_in.text = campos
+        new.ids.compd.ids.csm.current = sub
+        h = new.ids.hist.ids
+        h.h_var.text, h.h_start.text, h.h_end.text, h.h_status.text = hist
+        if self._hist_last:                 # redesenha a última consulta no gráfico novo
+            self._render_history(*self._hist_last)
         self._sync_equipment()
         self._refresh_trends()
         self.log_event(f"Tema {nome.upper()} aplicado")
@@ -227,6 +238,11 @@ class KivyUI(App):
             self.run_band.popleft()
         if "indica_driver" in readings:
             self.driver_fb = int(readings["indica_driver"] or 0)
+        if "tipo_motor" in readings and readings["tipo_motor"] is not None:
+            novo = int(readings["tipo_motor"] or 0)
+            if novo != self.motor_sel_fb and self.motor_sel_fb:
+                self.log_event(f"Motor {self.motor_name(novo)} selecionado (retorno)")
+            self.motor_sel_fb = novo
         self._apply_control(readings)
         self._check_alarms()
         self._sync_equipment()
@@ -289,6 +305,9 @@ class KivyUI(App):
 
     def driver_name(self, n, *_):
         return DRIVERS.get(int(n or 0), "—")
+
+    def motor_name(self, n, *_):
+        return MOTORS.get(int(n or 0), "—")
 
     def auto_txt(self, s, *_):
         return AUTO_TXT.get(s, s)
@@ -420,6 +439,9 @@ class KivyUI(App):
         if self.auto_enabled:
             self.log_event("Comando manual bloqueado: controle automático ativo", "aviso")
             return
+        if on and not (self.motor_sel_fb or self.motor_sel_cmd):
+            self.log_event("Selecione o motor (verde ou azul) antes de ligar", "aviso")
+            return
         if on and not self.driver_fb and not self.driver_cmd:
             self.log_event("Selecione o tipo de partida antes de ligar", "aviso")
             return
@@ -455,6 +477,33 @@ class KivyUI(App):
         if self._app("select_driver", n):
             self.driver_cmd = n
             self.log_event(f"Solicitado: partida {DRIVERS[n]}")
+
+    def select_motor(self, n):
+        if self._blocked():
+            return
+        if self.running:
+            self.log_event("Troca de motor só com o compressor desligado", "aviso")
+            return
+        if self._app("select_motor", n):
+            self.motor_sel_cmd = n
+            self.log_event(f"Solicitado: motor {MOTORS[n]}")
+
+    def set_all_valves(self, aberta):
+        """Abre ou fecha de uma vez todas as válvulas disponíveis (para ensaios)."""
+        if self._blocked():
+            return
+        alvo = [n for n in range(1, 7)
+                if f"xv{n}" not in UNAVAILABLE and f"xv{n}" not in OUT_OF_SERVICE
+                and n not in self.valve_cmd and self.values.get(f"xv{n}") != aberta]
+        if not alvo:
+            self.log_event(f"Todas as válvulas já estão {'ABERTAS' if aberta else 'FECHADAS'}", "aviso")
+            return
+        self.log_event(f"Solicitado: {'ABRIR' if aberta else 'FECHAR'} todas as válvulas")
+        for n in alvo:
+            if self._app("set_valve", n, aberta):
+                self.valve_cmd[n] = (aberta, time.time())
+                self.valve_failed.discard(n)
+        self._sync_equipment()
 
     def apply_ramps(self, acc, dcc):
         if self._blocked():
@@ -614,7 +663,8 @@ class KivyUI(App):
     def history_preset(self, minutes):
         self.hist_preset = minutes
         ids = self.root.ids.hist.ids
-        end = datetime.now()
+        # fim arredondado para o PRÓXIMO minuto, para incluir as leituras do minuto atual
+        end = datetime.now().replace(second=0, microsecond=0) + timedelta(minutes=1)
         ids.h_end.text = end.strftime("%d/%m/%Y %H:%M")
         ids.h_start.text = (end - timedelta(minutes=minutes)).strftime("%d/%m/%Y %H:%M")
 
@@ -645,6 +695,11 @@ class KivyUI(App):
         if err:
             ids.h_status.text = f"Erro na consulta: {err}"
             return
+        self._hist_last = (tag, t0, t1, pts)
+        self._render_history(tag, t0, t1, pts)
+
+    def _render_history(self, tag, t0, t1, pts):
+        ids = self.root.ids.hist.ids
         info = TAGS[tag]
         series = [(p[0].timestamp(), p[1]) for p in pts]
         ids.h_chart.title = f"{info.label} — {info.desc}"
