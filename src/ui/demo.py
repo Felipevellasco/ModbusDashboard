@@ -47,6 +47,7 @@ class FakeApplication:
         self.motor_cmd_t = 0.0
         self.driver_sel = 0
         self.driver_fb = 0
+        self.motor_sel = 0      # 1 verde, 2 azul
         self.acc, self.dcc, self.freq = 10, 10, 60.0
         self.valves = {n: False for n in range(1, 7)}
         self.valve_cmd = {}
@@ -90,6 +91,9 @@ class FakeApplication:
     # ------------------------------------------------------------ comandos
     def select_driver(self, d):
         self.driver_sel = d
+
+    def select_motor(self, m):
+        self.motor_sel = m
 
     def start_compressor(self):
         self._motor(True)
@@ -178,7 +182,7 @@ class FakeApplication:
                     t_rest = MIN_ON_S - since
         # retorno do motor (1 s) — a menos que F10 tenha "quebrado" o acionamento
         if not self.motor_dead and self.motor_cmd != self.running and now - self.motor_cmd_t > 1.0:
-            if self.motor_cmd and self.driver_fb:
+            if self.motor_cmd and self.driver_fb and self.motor_sel:
                 self.running = True
                 if self.auto == "DISABLED":
                     self.partidas += 1
@@ -226,6 +230,7 @@ class FakeApplication:
             "status_atv31": self.running and self.driver_fb == 2,
             "status_tesys": self.running and self.driver_fb == 3,
             "indica_driver": self.driver_fb,
+            "tipo_motor": self.motor_sel,
             "auto_state": self.auto, "partidas": self.partidas,
             "p_min": self.p_min, "p_max": self.p_max, "t_min_restante": t_rest,
         }

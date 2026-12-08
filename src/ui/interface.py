@@ -27,6 +27,9 @@ class IApplication(Protocol):
     def select_driver(self, driver: int) -> None:
         """1 = Soft-start, 2 = Inversor, 3 = Direta (co.sel_driver)."""
 
+    def select_motor(self, motor: int) -> None:
+        """1 = motor Verde, 2 = motor Azul (co.tipo_motor)."""
+
     def start_compressor(self) -> None:
         """Liga pela partida selecionada (co.ats48 / co.atv31 / co.tesys = 1)."""
 
