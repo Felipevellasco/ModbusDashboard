@@ -162,7 +162,7 @@ class EquipmentService:
         raw_list = (
             self._transport.read_floats(start.address, count=count)
             if start.value.tipo == RegType.FP
-            else self._transport.read_holding_registers(start.address, count=count)
+            else self._transport.read_holding_registers(start.address, reg_nb=count)
         )
         if raw_list is None:
             raise ConnectionError(

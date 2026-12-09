@@ -2,11 +2,14 @@ import threading
 import time
 from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from enum import Enum, auto
 from typing import Callable, Optional
 
-from src.domain.models import PlantSnapshot
 from src.communications.equipment import CompressorReg, EquipmentService
+from src.db.models import EventCategory
+from src.db.persistence import PersistenceService
+from src.domain.models import PlantSnapshot
 
 
 class AutoState(Enum):
@@ -57,7 +60,11 @@ class Application:
     MIN_ON_S = 15.0
     MIN_OFF_S = 10.0
 
-    def __init__(self, equipment: EquipmentService, persistence=None):
+    def __init__(
+        self,
+        equipment: EquipmentService,
+        persistence: Optional[PersistenceService] = None,
+    ):
         self.equipment = equipment
         self.persistence = persistence
 
@@ -72,6 +79,80 @@ class Application:
 
         # Callback injetado pelo adaptador de UI (desacoplado de Kivy)
         self.on_state_changed: Optional[Callable[[DashboardState], None]] = None
+
+    def _record_operation(
+        self,
+        category: EventCategory,
+        message: str,
+        register_id: Optional[int] = None,
+        new_value: Optional[str] = None,
+    ) -> None:
+        """Grava uma operação na tabela `operations` sem bloquear a thread da UI."""
+        if not self.persistence:
+            return
+
+        def _write() -> None:
+            if not self.persistence:
+                return
+
+            try:
+                self.persistence.save_operation(
+                    category=category,
+                    message=message,
+                    register_id=register_id,
+                    new_value=new_value,
+                )
+            except Exception:
+                pass
+
+        if threading.current_thread() is self._poll_thread:
+            _write()
+        else:
+            threading.Thread(target=_write, daemon=True).start()
+
+    @staticmethod
+    def _snapshot_to_db_dict(snap: PlantSnapshot) -> dict[str, object]:
+        """Converte PlantSnapshot para os nomes de colunas da tabela `measurements`."""
+        return {
+            "pressao": snap.tank_pressure,
+            "fit02": snap.flow_fit02,
+            "fit03": snap.flow_fit03,
+            "compressor_on": snap.compressor_on,
+            "encoder": snap.motor_rpm,
+            "torque": snap.torque,
+            "temp_r": snap.temp_r,
+            "temp_s": snap.temp_s,
+            "temp_t": snap.temp_t,
+            "temp_carc": snap.temp_chassis,
+            "tensao_rs": snap.v_rs,
+            "tensao_st": snap.v_st,
+            "tensao_tr": snap.v_tr,
+            "corrente_media": snap.current_avg,
+            "frequencia": snap.freq_in,
+            "ativa_total": float(snap.power_active_total),
+            "demanda_atual": snap.demand_current,
+        }
+
+    def query_history(
+        self,
+        tag: str,
+        start: datetime,
+        end: datetime,
+        callback: Callable[[list[tuple[datetime, float]], Optional[Exception]], None],
+    ) -> None:
+        """Consulta o histórico no SQLite em background para a tela de gráficos."""
+        if not self.persistence:
+            callback([], None)
+            return
+
+        def _work() -> None:
+            try:
+                pts = self.persistence.query_history(tag, start, end)
+                callback(pts, None)
+            except Exception as exc:
+                callback([], exc)
+
+        threading.Thread(target=_work, daemon=True).start()
 
     def connect(
         self, host: str, port: int, scan_s: float = 1.0, env: str = "SIMULADOR"
@@ -108,6 +189,19 @@ class Application:
                     snapshot_copy = self._clone_and_drain_events_locked()
                     should_start = True
 
+            if ok:
+                self._record_operation(
+                    EventCategory.SYSTEM_LOG,
+                    f"Conectado ao CLP/Simulador ({env}) em {host}:{port}",
+                    new_value="CONECTADO",
+                )
+            else:
+                self._record_operation(
+                    EventCategory.FAULT,
+                    f"Falha ao conectar em {host}:{port}: {err_msg}",
+                    new_value="FALHA",
+                )
+
             self._notify_ui(snapshot_copy)
             if should_start:
                 self._start_poll_loop()
@@ -127,6 +221,12 @@ class Application:
                     AutoState.DISABLED, "Desconectado pelo operador"
                 )
             snapshot_copy = self._clone_and_drain_events_locked()
+
+        self._record_operation(
+            EventCategory.SYSTEM_LOG,
+            "Desconectado pelo operador",
+            new_value="DESCONECTADO",
+        )
         self._notify_ui(snapshot_copy)
 
     def stop(self) -> None:
@@ -164,7 +264,7 @@ class Application:
         self._notify_ui(snapshot_copy)
 
     def recover_fault(self) -> None:
-        """Transição explícita: FAULT -> DISABLED (conforme diagrama de estados)."""
+        """Transição explícita: FAULT -> DISABLED."""
         with self._lock:
             if self._state.auto_state == AutoState.FAULT:
                 self._transition_locked(
@@ -180,22 +280,35 @@ class Application:
             self._state.p_min = float(p_min)
             self._state.p_max = float(p_max)
             snapshot_copy = self._clone_and_drain_events_locked()
+
+        self._record_operation(
+            EventCategory.SYSTEM_LOG,
+            f"Faixa de histerese alterada para {p_min:.2f} – {p_max:.2f} bar",
+            new_value=f"{p_min:.2f}..{p_max:.2f}",
+        )
         self._notify_ui(snapshot_copy)
 
     def select_driver(self, driver_code: int) -> None:
-        self.equipment.write_tag(CompressorReg.SEL_DRIVER, int(driver_code))
+        reg = CompressorReg.SEL_DRIVER
+        self.equipment.write_tag(reg, int(driver_code))
+        self._record_operation(
+            EventCategory.SYSTEM_LOG,
+            f"Método de partida selecionado: {driver_code}",
+            register_id=reg.address,
+            new_value=str(driver_code),
+        )
 
     def start_compressor(self) -> None:
         with self._lock:
             if self._state.auto_state != AutoState.DISABLED:
                 return
-            self._command_compressor_locked(True)
+            self._command_compressor_locked(True, source="operador")
 
     def stop_compressor(self) -> None:
         with self._lock:
             if self._state.auto_state != AutoState.DISABLED:
                 return
-            self._command_compressor_locked(False)
+            self._command_compressor_locked(False, source="operador")
 
     def reset_driver(self) -> None:
         with self._lock:
@@ -203,24 +316,54 @@ class Application:
         reg = DRIVER_CMD_MAP.get(drv)
         if reg:
             self.equipment.write_tag(reg, 2)  # 2 = Reset
+            self._record_operation(
+                EventCategory.SYSTEM_LOG,
+                f"Reset enviado ao acionamento ({reg.name})",
+                register_id=reg.address,
+                new_value="2",
+            )
 
     def set_ramps(self, acc: int, dcc: int) -> None:
         self.equipment.write_tag(CompressorReg.ATS48_ACC, int(acc))
         self.equipment.write_tag(CompressorReg.ATS48_DCC, int(dcc))
+        self._record_operation(
+            EventCategory.SYSTEM_LOG,
+            f"Rampas alteradas: acel={acc}s, desacel={dcc}s",
+            register_id=CompressorReg.ATS48_ACC.address,
+            new_value=f"ACC={acc},DCC={dcc}",
+        )
 
     def set_inverter_freq(self, hz: float) -> None:
-        self.equipment.write_tag(CompressorReg.ATV31_SPEED, float(hz))
+        reg = CompressorReg.ATV31_SPEED
+        self.equipment.write_tag(reg, float(hz))
+        self._record_operation(
+            EventCategory.SYSTEM_LOG,
+            f"Frequência do inversor ajustada para {hz:.1f} Hz",
+            register_id=reg.address,
+            new_value=f"{hz:.1f}",
+        )
 
     def set_valve(self, valve_num: int, open_valve: bool) -> None:
         reg = VALVE_REG_MAP.get(valve_num)
         if reg:
-            # No CSV: Aberta = 0, Fechada = 1
             self.equipment.write_tag(reg, not open_valve)
+            acao = "ABERTA" if open_valve else "FECHADA"
+            self._record_operation(
+                EventCategory.STATE_CHANGE,
+                f"Válvula XV-{valve_num} comandada: {acao}",
+                register_id=reg.address,
+                new_value=acao,
+            )
 
     def reset_start_counter(self) -> None:
         with self._lock:
             self._state.starts_count = 0
             snapshot_copy = self._clone_and_drain_events_locked()
+        self._record_operation(
+            EventCategory.SYSTEM_LOG,
+            "Contador de partidas zerado pelo operador",
+            new_value="0",
+        )
         self._notify_ui(snapshot_copy)
 
     def _poll_loop(self) -> None:
@@ -256,7 +399,7 @@ class Application:
 
         if self.persistence and persist_snap is not None:
             try:
-                self.persistence.saveState(persist_snap)
+                self.persistence.save_state(self._snapshot_to_db_dict(persist_snap))
             except Exception:
                 pass
 
@@ -266,12 +409,11 @@ class Application:
         now = time.time()
         since = now - self._t_last_change
 
-        # Condição de falha crítica (pressostato alto) -> FAULT a partir de qualquer estado
         if snap.high_pressure_alarm and self._state.auto_state != AutoState.FAULT:
             self._transition_locked(
                 AutoState.FAULT, "Falha crítica: pressostato de alta atuado"
             )
-            self._command_compressor_locked(False)
+            self._command_compressor_locked(False, source="segurança")
             self._state.t_min_remaining = 0.0
             return
 
@@ -283,13 +425,13 @@ class Application:
                 self._state.t_min_remaining = max(0.0, self.MIN_OFF_S - since)
                 if snap.tank_pressure <= self._state.p_min and since >= self.MIN_OFF_S:
                     self._transition_locked(AutoState.ON, "Pressão <= Pmín")
-                    self._command_compressor_locked(True)
+                    self._command_compressor_locked(True, source="automático")
 
             case AutoState.ON:
                 self._state.t_min_remaining = max(0.0, self.MIN_ON_S - since)
                 if snap.tank_pressure >= self._state.p_max and since >= self.MIN_ON_S:
                     self._transition_locked(AutoState.OFF, "Pressão >= Pmáx")
-                    self._command_compressor_locked(False)
+                    self._command_compressor_locked(False, source="automático")
 
             case AutoState.FAULT:
                 self._state.t_min_remaining = 0.0
@@ -300,19 +442,40 @@ class Application:
             return
         self._state.auto_state = new_state
         self._t_last_change = time.time()
+
         lvl = "alarme" if new_state == AutoState.FAULT else "info"
-        self._log_event_locked(
-            lvl, f"Estado: {old_state.name} -> {new_state.name} ({reason})"
+        msg = f"Estado: {old_state.name} -> {new_state.name} ({reason})"
+        self._log_event_locked(lvl, msg)
+
+        db_cat = (
+            EventCategory.FAULT
+            if new_state == AutoState.FAULT
+            else EventCategory.STATE_CHANGE
+        )
+        self._record_operation(
+            db_cat,
+            msg,
+            new_value=f"{old_state.name} -> {new_state.name}",
         )
 
-    def _command_compressor_locked(self, turn_on: bool) -> None:
+    def _command_compressor_locked(
+        self, turn_on: bool, source: str = "automático"
+    ) -> None:
         reg = DRIVER_CMD_MAP.get(self._state.plant.selected_driver)
         if reg is None:
             self._log_event_locked(
                 "aviso", "Nenhum método de partida selecionado no CLP"
             )
             return
-        self.equipment.write_tag(reg, 1 if turn_on else 0)
+        val = 1 if turn_on else 0
+        self.equipment.write_tag(reg, val)
+        acao = "LIGAR" if turn_on else "DESLIGAR"
+        self._record_operation(
+            EventCategory.STATE_CHANGE,
+            f"Compressor comandado para {acao} ({source})",
+            register_id=reg.address,
+            new_value=acao,
+        )
 
     def _update_start_counter_locked(self, snap: PlantSnapshot) -> None:
         is_on = snap.compressor_on

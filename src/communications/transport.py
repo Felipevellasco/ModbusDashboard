@@ -1,10 +1,13 @@
 import struct
 from pyModbusTCP.client import ModbusClient
 
+
 class ExModbusClient(ModbusClient):
     """Wrapper de PyModbusTCP com suporte a bit flip e leitura/escrita de valores float."""
 
-    def read_float(self, address: int, big_endian: bool = True, input_reg: bool = False) -> float | None:
+    def read_float(
+        self, address: int, big_endian: bool = False, input_reg: bool = False
+    ) -> float | None:
         """Lê um registrador do tipo float."""
         regs = (
             self.read_input_registers(address, 2)
@@ -15,7 +18,11 @@ class ExModbusClient(ModbusClient):
             return None
 
         fmt = ">f" if big_endian else "<f"
-        raw_bytes = struct.pack(">HH", regs[0], regs[1]) if big_endian else struct.pack("<HH", regs[1], regs[0])
+        raw_bytes = (
+            struct.pack(">HH", regs[0], regs[1])
+            if big_endian
+            else struct.pack("<HH", regs[1], regs[0])
+        )
         return struct.unpack(fmt, raw_bytes)[0]
 
     def write_float(self, address: int, value: float, big_endian: bool = True) -> bool:
@@ -55,7 +62,9 @@ class ExModbusClient(ModbusClient):
             floats.append(struct.unpack(fmt, raw_bytes)[0])
         return floats
 
-    def write_floats(self, address: int, values: list[float], big_endian: bool = True) -> bool:
+    def write_floats(
+        self, address: int, values: list[float], big_endian: bool = True
+    ) -> bool:
         """Escreve uma lista de valores reais em diversos registradores tipo float."""
         fmt = ">f" if big_endian else "<f"
         regs = []
@@ -70,7 +79,9 @@ class ExModbusClient(ModbusClient):
 
         return bool(self.write_multiple_registers(address, regs))
 
-    def read_bit(self, address: int, bit_index: int, input_reg: bool = False) -> bool | None:
+    def read_bit(
+        self, address: int, bit_index: int, input_reg: bool = False
+    ) -> bool | None:
         """Lê um bit de um registrador holding."""
         if not 0 <= bit_index <= 15:
             raise ValueError("bit_index must be between 0 and 15")
@@ -94,7 +105,9 @@ class ExModbusClient(ModbusClient):
         if not regs:
             return False
 
-        new_val = (regs[0] | (1 << bit_index)) if state else (regs[0] & ~(1 << bit_index))
+        new_val = (
+            (regs[0] | (1 << bit_index)) if state else (regs[0] & ~(1 << bit_index))
+        )
         return bool(self.write_single_register(address, new_val))
 
     def toggle_bit(self, address: int, bit_index: int) -> bool | None:

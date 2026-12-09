@@ -1,6 +1,7 @@
 from src.application.app import Application, DashboardState
 from src.communications.equipment import EquipmentService
 from src.communications.transport import ExModbusClient
+from src.db.persistence import PersistenceService
 from src.ui.app import KivyUI
 from src.ui.state import Conexao, PlantState
 
@@ -53,8 +54,9 @@ def main() -> None:
     transport = ExModbusClient(timeout=2.0, auto_open=False)
     equipment = EquipmentService(transport)
 
-    # Protótipo da camada de persistência
-    persistence = None
+    # Camada de persistência
+    persistence = PersistenceService()
+    persistence.init_db()
 
     # Camada de aplicação ("mediator") contendo o processamento dos dados e a conexão à GUI
     app_core = Application(equipment=equipment, persistence=persistence)
