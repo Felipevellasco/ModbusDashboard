@@ -17,29 +17,27 @@ class ExModbusClient(ModbusClient):
         if not regs or len(regs) < 2:
             return None
 
-        fmt = ">f" if big_endian else "<f"
         raw_bytes = (
             struct.pack(">HH", regs[0], regs[1])
             if big_endian
-            else struct.pack("<HH", regs[1], regs[0])
+            else struct.pack(">HH", regs[1], regs[0])
         )
-        return struct.unpack(fmt, raw_bytes)[0]
+        return struct.unpack(">f", raw_bytes)[0]
 
-    def write_float(self, address: int, value: float, big_endian: bool = True) -> bool:
+    def write_float(self, address: int, value: float, big_endian: bool = False) -> bool:
         """Escreve um valor real em um registrador tipo float."""
-        fmt = ">f" if big_endian else "<f"
-        raw_bytes = struct.pack(fmt, float(value))
-        if big_endian:
-            reg_hi, reg_lo = struct.unpack(">HH", raw_bytes)
-            regs = [reg_hi, reg_lo]
-        else:
-            reg_lo, reg_hi = struct.unpack("<HH", raw_bytes)
-            regs = [reg_lo, reg_hi]
+        raw_bytes = struct.pack(">f", float(value))
+        reg_hi, reg_lo = struct.unpack(">HH", raw_bytes)
+        regs = [reg_hi, reg_lo] if big_endian else [reg_lo, reg_hi]
 
         return bool(self.write_multiple_registers(address, regs))
 
     def read_floats(
-        self, address: int, count: int, big_endian: bool = True, input_reg: bool = False
+        self,
+        address: int,
+        count: int,
+        big_endian: bool = False,
+        input_reg: bool = False,
     ) -> list[float] | None:
         """Lê múltiplos registradores tipo float."""
         reg_count = count * 2
@@ -51,31 +49,25 @@ class ExModbusClient(ModbusClient):
         if not regs or len(regs) < reg_count:
             return None
 
-        fmt = ">f" if big_endian else "<f"
         floats = []
         for i in range(0, reg_count, 2):
             raw_bytes = (
                 struct.pack(">HH", regs[i], regs[i + 1])
                 if big_endian
-                else struct.pack("<HH", regs[i + 1], regs[i])
+                else struct.pack(">HH", regs[i + 1], regs[i])
             )
-            floats.append(struct.unpack(fmt, raw_bytes)[0])
+            floats.append(struct.unpack(">f", raw_bytes)[0])
         return floats
 
     def write_floats(
-        self, address: int, values: list[float], big_endian: bool = True
+        self, address: int, values: list[float], big_endian: bool = False
     ) -> bool:
         """Escreve uma lista de valores reais em diversos registradores tipo float."""
-        fmt = ">f" if big_endian else "<f"
         regs = []
         for val in values:
-            raw_bytes = struct.pack(fmt, float(val))
-            if big_endian:
-                reg_hi, reg_lo = struct.unpack(">HH", raw_bytes)
-                regs.extend([reg_hi, reg_lo])
-            else:
-                reg_lo, reg_hi = struct.unpack("<HH", raw_bytes)
-                regs.extend([reg_lo, reg_hi])
+            raw_bytes = struct.pack(">f", float(val))
+            reg_hi, reg_lo = struct.unpack(">HH", raw_bytes)
+            regs.extend([reg_hi, reg_lo] if big_endian else [reg_lo, reg_hi])
 
         return bool(self.write_multiple_registers(address, regs))
 

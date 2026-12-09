@@ -196,6 +196,12 @@ class EquipmentService:
         )
         drive_cfg = self._read_block(CompressorReg.ATV31_SPEED, CompressorReg.ATS48_DCC)
 
+        pressure = self._transport.read_float(CompressorReg.TANK_PRESSURE.address)
+        pressure_little = self._transport.read_float(
+            CompressorReg.TANK_PRESSURE.address, big_endian=False
+        )
+        print(f"Pressão: {pressure}, Little endian: {pressure_little}")
+
         valve_word = int(status_blk[CompressorReg.XV1])
         valve_regs = (
             CompressorReg.XV1,
@@ -212,6 +218,7 @@ class EquipmentService:
         }
 
         return PlantSnapshot(
+            # tank_pressure=pressure if pressure else -1.0,
             tank_pressure=float(proc_floats[CompressorReg.TANK_PRESSURE]),
             high_pressure_alarm=bool(status_blk[CompressorReg.HIGH_PRESSURE_ALARM]),
             flow_fit02=float(proc_floats[CompressorReg.FLOW_FIT02]),
