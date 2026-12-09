@@ -346,7 +346,7 @@ class Application:
     def set_valve(self, valve_num: int, open_valve: bool) -> None:
         reg = VALVE_REG_MAP.get(valve_num)
         if reg:
-            self.equipment.write_tag(reg, not open_valve)
+            self.equipment.write_tag(reg, bool(open_valve))
             acao = "ABERTA" if open_valve else "FECHADA"
             self._record_operation(
                 EventCategory.STATE_CHANGE,
