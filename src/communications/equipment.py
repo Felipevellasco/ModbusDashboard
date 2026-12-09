@@ -212,6 +212,7 @@ class EquipmentService:
         }
 
         return PlantSnapshot(
+            # tank_pressure=pressure if pressure else -1.0,
             tank_pressure=float(proc_floats[CompressorReg.TANK_PRESSURE]),
             high_pressure_alarm=bool(status_blk[CompressorReg.HIGH_PRESSURE_ALARM]),
             flow_fit02=float(proc_floats[CompressorReg.FLOW_FIT02]),
