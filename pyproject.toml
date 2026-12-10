@@ -17,6 +17,7 @@ dependencies = [
 authors = [
   {name = "Felipe Vellasco", email = "vellasco.felipe@estudante.ufjf.br"},
   {name = "Bárbara Castro", email = "barbara.castro@estudante.ufjf.br"},
+  {name = "Arthur Lopes", email = "arthur.lopes@estudante.ufjf.br"},
 ]
 
 [project.scripts]
