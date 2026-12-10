@@ -22,7 +22,7 @@ authors = [
 
 [project.scripts]
 gui = "src.main:main"
-gui-demo = "src.ui.demo:main"
+demo = "src.ui.demo:main"
 
 [dependency-groups]
 dev = [

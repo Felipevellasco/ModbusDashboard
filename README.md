@@ -1,20 +1,17 @@
 # ModbusDashboard
 
-Painél de controle com interface gráfica para uma planta industrial simulada. Trabalho final da disciplina Informática
-Industrial da UFJF.
+Sistema supervisório desenvolvido em Python com interface gráfica (`KivyMD`) para monitoramento em tempo real, controle automático por histerese e registro histórico de operação de um compressor de ar industrial.
+
+> **Documentação completa e diagramas de arquitetura:** [felipevellasco.github.io/ModbusDashboard](https://felipevellasco.github.io/ModbusDashboard)
 
 ## Sumário
 
-- [Atividade 4 - Informática Industrial](#atividade-4---informática-industrial)
-  - [TLDR](#tldr)
-  - [Organização](#organização)
-  - [Instalação e configuração](#instalação-e-configuração)
-  - [Executando o código](#executando-o-código)
-  - [Organização de endereços](#organização-de-endereços)
-    - [Coil](#coil)
-    - [Holding Registers](#holding-registers)
-    - [Input Registers](#input-registers)
-  - [Créditos](#créditos)
+- [TL;DR](#tldr)
+- [Visão geral e arquitetura](#visão-geral-e-arquitetura)
+- [Organização](#organização)
+- [Instalação e configuração](#instalação-e-configuração)
+- [Executando o código](#executando-o-código)
+- [Créditos](#créditos)
 
 ## TL;DR
 
@@ -29,33 +26,77 @@ source ./.venv/bin/activate # Linux
 pip install -e .
 ```
 
-Para abrir o programa, basta executar o seguinte comando:
+Para abrir a interface gráfica principal ou o modo de demonstração:
 
 ```bash
-gui # inicia o aplicativo
+gui  # inicia o aplicativo supervisório
+demo # inicia a interface de demonstração
 ```
+
+## Visão geral e arquitetura
+
+A aplicação realiza a aquisição cíclica (1 Hz) de variáveis analógicas e digitais via rede industrial, gerencia os estados operacionais do compressor (`DISABLED`, `OFF`, `ON` e `FAULT`) e persiste tanto eventos discretos quanto séries temporais em banco de dados local.
+
+- **Interface Gráfica:** `KivyMD` (padrão MVVM com `KivyUI`)
+- **Comunicação Industrial:** `Modbus TCP` (`pymodbus` / `pyModbusTCP`)
+- **Controle:** Máquina de estados com atuação automática por histerese de pressão ($P_{\min}$ / $P_{\max}$)
+- **Persistência:** `SQLite` (modo WAL) via `SQLAlchemy`
+
+Para visualizar os diagramas de camadas, diagrama de classes, máquina de estados e modelagem das tabelas (`Measurement` e `Operation`), acesse a [documentação técnica no GitHub Pages](https://felipevellasco.github.io/ModbusDashboard).
 
 ## Organização
 
-O repositório contém os seguintes arquivos e diretórios:
+O repositório está estruturado com o pacote principal em `src/` e configuração de build via `pyproject.toml`:
 
-```
+```text
 /
-├── client/
-│   ├── clientemodbus.py
-│   └── main.py
-├── pyproject.toml
+├── compressor_data.db
+├── docs/                    # Documentação feita com Quarto (GitHub Pages)
+│   ├── _quarto.yml
+│   ├── architecture.qmd
+│   └── index.qmd
+├── LICENSE
+├── pyproject.toml           # Dados do projeto
 ├── README.md
-├── server/
-│   ├── main.py
-│   └── servidormodbus.py
-└── uv.lock
+├── src/                     # Código fonte da aplicação
+│   ├── __init__.py
+│   ├── application/         # Aplicação principal (mediador)
+│   │   ├── __init__.py
+│   │   └── app.py
+│   ├── communications/      # Drivers para comunicação em ModbusTCP
+│   │   ├── __init__.py
+│   │   ├── equipment.py
+│   │   └── transport.py
+│   ├── db/                  # Base de dados
+│   │   ├── __init__.py
+│   │   ├── db_config.py
+│   │   ├── models.py
+│   │   └── persistence.py
+│   ├── domain/              # Modelos usados no código
+│   │   ├── __init__.py
+│   │   └── models.py
+│   ├── main.py              # Ponto de entrada do projeto
+│   ├── simulador/
+│   │   ├── __init__.py
+│   │   └── simulador_compressor.py
+│   └── ui/                  # Código da interface gráfica
+│       ├── __init__.py
+│       ├── app.py
+│       ├── demo.py
+│       ├── interface.py
+│       ├── pneumatica.kv
+│       ├── README.md
+│       ├── state.py
+│       ├── tags.py
+│       ├── theme.py
+│       └── widgets.py
+└── test_db.py
+
 ```
 
 ## Instalação e configuração
 
-Para executar o projeto, é necessário baixar as dependências listadas em `pyproject.toml`. Para isso, você pode utilizar
-os seguintes comandos:
+Para executar o projeto, é necessário instalar as dependências listadas em `pyproject.toml` (Python 3.10+). Você pode utilizar o `uv` ou o `pip` padrão:
 
 ```bash
 # Utilizando o UV
@@ -64,7 +105,7 @@ uv pip install -e .
 ```
 
 ```bash
-# Utilizando o python padrão
+# Utilizando o Python padrão
 python -m venv .venv
 
 ## Para Linux ou MacOS (Bash)
@@ -75,84 +116,38 @@ source ./.venv/bin/activate
 pip install -e .
 ```
 
-Adicionalmente, também é incluso um arquivo do `direnv` para simplificar a gestão do ambiente virtual. Para habilitar o
-ambiente virtual automaticamente ao navegar até a pasta com a interface de comando, basta executar:
+Adicionalmente, caso utilize o `direnv` para ativação automática do ambiente virtual ao entrar no diretório do projeto, execute:
 
 ```bash
-cat .envrc # Inspeção da script
+cat .envrc # Inspeção do script
 
 direnv allow
 ```
 
-Dessa forma, você não precisará digitar `source ./.venv/bin/activate` neste repositório.
-
 ## Executando o código
 
-Para executar o servidor e o cliente, são disponibilizados dois atalhos rápidos através do `pyproject.toml`:
+Após a instalação, dois comandos ficam disponíveis no ambiente virtual através do `pyproject.toml`:
 
 ```bash
-run-server # Executa o servidor na janela selecionada; deve ser executado antes do cliente
-
-run-client # Abre uma sessão do cliente conectada ao Modbus TCP
+gui  # Executa o sistema supervisório completo
+demo # Executa a versão de demonstração da interface gráfica
 ```
 
-O programa aberto utilizando `run-client` fornece uma interface TUI que pode ser utilizada para ler e escrever dados
-utilizando o protocolo Modbus TCP disponibilizado pelo servidor. Também é possível ler um dado N vezes contínuas
-selecionando uma repetição de N medidas.  
-Caso seja necessário configurar um delay específico, digite 3 no menu da interface para selecionar o delta t entre
-medições.  
-O servidor e o cliente ambos executam na porta `51020`, que substitui a porta original `502` do serviço. Esta
-modificação foi feita pois em sistemas Linux, as portas inferiores a `1000` são portas acessíveis apenas ao _super
-user_ (administrador).
+### Conexão com a planta
 
-## Organização de endereços
+Por padrão, os parâmetros de rede do compressor do laboratório da UFJF são:
 
-Utilizando Modbus, é possível controlar os seguintes parâmetros:
-
-### Coil
-
-Os registradores abaixo descrevem o controle direto dos parâmetros do equipamento.
-
-| #   | Nome/Descrição                                             | Endereço | Tipo | Multiplicador | Permissão |
-| --- | ---------------------------------------------------------- | -------- | ---- | ------------- | --------- |
-| 1   | **MASTER ENABLE**: Habilita o funcionamento do equipamento | 1        | bool | 1             | R/W       |
-| 2   | **PUMP ENABLE**: Habilita o funcionamento da bomba         | 2        | bool | 1             | R/W       |
-| 3   | **HEATER ENABLE**: Habilita o funcionamento do aquecedor   | 3        | bool | 1             | R/W       |
-
-### Holding Registers
-
-Os registradores abaixo descrevem o controle dos parâmetros do equipamento.
-
-| #   | Nome/Descrição                                          | Endereço | Tipo   | Multiplicador | Permissão |
-| --- | ------------------------------------------------------- | -------- | ------ | ------------- | --------- |
-| 4   | **HEATER SETPOINT** (°C): Temperatura alvo do aquecedor | 40001    | uint16 | 100           | R/W       |
-| 5   | **PUMP SETPOINT** (L/min): Fluxo alvo da bomba          | 40002    | uint16 | 100           | R/W       |
-
-### Input Registers
-
-Os registradores abaixo descrevem os dados de entrada e funcionamento do equipamento.
-
-| #   | Nome/Descrição                                              | Endereço | Tipo    | Multiplicador | Permissão |
-| --- | ----------------------------------------------------------- | -------- | ------- | ------------- | --------- |
-| 6   | **PUMP FLOW** (L/min): Fluxo atual da bomba                 | 30001    | uint16  | 100           | R         |
-| 7   | **OUTPUT TEMP** (°C): Temperatura do fluido na saída        | 30002    | uint16  | 100           | R         |
-| 8   | **INPUT TEMP** (°C): Temperatura do fluido na entrada       | 30003    | uint16  | 100           | R         |
-| 9   | **INPUT VOLTAGE** (V): Tensão de alimentação do equipamento | 30004    | float32 | 1             | R         |
-| 10  | **POWER** (W): Potência ativa consumida pelo equipamento    | 30006    | float32 | 1             | R         |
-| 11  | **CAPACITY** (%): Capacidade consumida do tanque            | 30008    | float32 | 1             | R         |
-
-Nota: o código utiliza indexação de base 0, o que significa que as portas possuem um offset N - 1. Exemplos:
-
-| Nome        | Endereço | Índice no código |
-| ----------- | -------- | ---------------- |
-| PUMP FLOW   | 30001    | 0                |
-| OUTPUT TEMP | 30002    | 1                |
-| INPUT TEMP  | 30003    | 2                |
-
-Adicionalmente, os registradores do tipo `float32` utilizam dois registradores `uint16` consecutivos, com formatação
-_big endian_.
+- **IP:** `10.15.30.182`
+- **Porta:** `502`
 
 ## Créditos
 
-Autor: `Felipe Freesz Vellasco`
-e-mail: `vellasco.felipe@estudante.ufjf.br`
+Desenvolvido para a disciplina de Informática Industrial da UFJF por:
+
+- **Felipe Vellasco** - `vellasco.felipe@estudante.ufjf.br`
+- **Bárbara Castro** - `barbara.castro@estudante.ufjf.br`
+- **Arthur Lopes** - `arthur.lopes@estudante.ufjf.br`
+
+```[cite: 1, 2, 3, 4]
+
+```
