@@ -440,7 +440,10 @@ class KivyUI(App):
         if self.auto_enabled:
             self.log_event("Comando manual bloqueado: controle automático ativo", "aviso")
             return
-        if on and not (self.motor_sel_fb or self.motor_sel_cmd):
+        # só exige o motor quando a Application informa o motor (co.tipo_motor); a versão
+        # atual da Application ainda não lê esse registrador
+        if on and "tipo_motor" in self.values and self.values.get("tipo_motor") is not None \
+                and not (self.motor_sel_fb or self.motor_sel_cmd):
             self.log_event("Selecione o motor (verde ou azul) antes de ligar", "aviso")
             return
         if on and self.driver_cmd and self.driver_cmd != self.driver_fb:
@@ -492,6 +495,9 @@ class KivyUI(App):
             return
         if self.running:
             self.log_event("Troca de motor só com o compressor desligado", "aviso")
+            return
+        if not hasattr(self.application, "select_motor"):
+            self.log_event("Seleção de motor ainda não disponível na Application", "aviso")
             return
         if self._app("select_motor", n):
             self.motor_sel_cmd = n
