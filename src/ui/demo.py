@@ -47,6 +47,7 @@ class FakeApplication:
         self.motor_cmd_t = 0.0
         self.driver_sel = 0
         self.driver_fb = 0
+        self.motor_sel = 0      # 1 verde, 2 azul
         self.acc, self.dcc, self.freq = 10, 10, 60.0
         self.valves = {n: False for n in range(1, 7)}
         self.valve_cmd = {}
@@ -91,6 +92,9 @@ class FakeApplication:
     def select_driver(self, d):
         self.driver_sel = d
 
+    def select_motor(self, m):
+        self.motor_sel = m
+
     def start_compressor(self):
         self._motor(True)
 
@@ -123,6 +127,11 @@ class FakeApplication:
                 # entra em ON (vai desligar no Pmáx); se desligado, entra em OFF.
                 self.auto = "ON" if self.running else "OFF"
                 self.t_change = 0.0   # não segura pelo tempo mínimo na entrada
+
+    def recover_fault(self):
+        with self._lock:
+            if self.auto == "FAULT":
+                self.auto = "DISABLED"
 
     def set_pressure_limits(self, pmin, pmax):
         self.p_min, self.p_max = pmin, pmax
@@ -159,6 +168,9 @@ class FakeApplication:
             if now - t > 0.6:
                 self.valves[n] = want
                 del self.valve_cmd[n]
+        # pressostato atuado com o automático ligado -> FAULT (desliga o compressor)
+        if (self.pressostato or self.p > self.p_max + 1.5) and self.auto in ("OFF", "ON"):
+            self.auto, self.motor_cmd, self.motor_cmd_t = "FAULT", False, now
         # automático por faixa de pressão (histerese + tempos mínimos)
         t_rest = 0.0
         if self.auto != "DISABLED":
@@ -178,7 +190,7 @@ class FakeApplication:
                     t_rest = MIN_ON_S - since
         # retorno do motor (1 s) — a menos que F10 tenha "quebrado" o acionamento
         if not self.motor_dead and self.motor_cmd != self.running and now - self.motor_cmd_t > 1.0:
-            if self.motor_cmd and self.driver_fb:
+            if self.motor_cmd and self.driver_fb and self.motor_sel:
                 self.running = True
                 if self.auto == "DISABLED":
                     self.partidas += 1
@@ -196,7 +208,7 @@ class FakeApplication:
         self.p = max(0.0, self.p + (fill - out) * dt)
         self.temp += ((60 if self.running else 30) - self.temp) * 0.004 * dt
         load = self.rpm / 1750
-        i = 0.8 + 3.2 * load * (0.6 + 0.06 * self.p)
+        i = 0.15 + 3.2 * load * (0.6 + 0.06 * self.p)   # ~0,15 A parado (CLP, sensores)
         pw = 220 * math.sqrt(3) * i * 0.82
         self.energy += pw * dt / 3.6e6
 
@@ -226,6 +238,7 @@ class FakeApplication:
             "status_atv31": self.running and self.driver_fb == 2,
             "status_tesys": self.running and self.driver_fb == 3,
             "indica_driver": self.driver_fb,
+            "tipo_motor": self.motor_sel,
             "auto_state": self.auto, "partidas": self.partidas,
             "p_min": self.p_min, "p_max": self.p_max, "t_min_restante": t_rest,
         }

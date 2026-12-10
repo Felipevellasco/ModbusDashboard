@@ -83,6 +83,7 @@ class Rede:
 @dataclass(frozen=True, slots=True)
 class Acionamento:
     indica_driver: int | None = None   # 1 Soft-start, 2 Inversor, 3 Direta
+    tipo_motor: int | None = None      # co.tipo_motor: 0 Desligado, 1 Verde, 2 Azul
     status_ats48: Flag = None          # True = partida soft ligada
     status_atv31: Flag = None          # True = partida inversor ligada
     status_tesys: Flag = None          # True = partida direta ligada

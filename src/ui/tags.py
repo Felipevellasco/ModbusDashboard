@@ -105,6 +105,10 @@ TAGS: dict[str, TagInfo] = {
 
 DRIVERS = {1: "SOFT-START", 2: "INVERSOR", 3: "DIRETA"}
 
+# Motor acoplado ao compressor (co.tipo_motor, 4X 708): 0 = nenhum, 1 = Verde, 2 = Azul.
+# (Na aba Ventilador da planilha: Verde = alto rendimento, Azul = convencional.)
+MOTORS = {1: "VERDE", 2: "AZUL"}
+
 # Grupos de variáveis para tendência/histórico (mesma unidade no mesmo gráfico)
 _TREND_GROUPS_ALL: dict[str, list[str]] = {
     "Pressão (PIT-01)": ["pressao"],
