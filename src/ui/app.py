@@ -289,7 +289,8 @@ class KivyUI(App):
     @mainthread
     def log_event(self, text, level="info"):
         ts = datetime.now().strftime("%H:%M:%S")
-        self.event_log = [(ts, level, text)] + self.event_log[:49]
+        # (hora, nível, texto, instante) — o instante serve para cruzar com o histórico
+        self.event_log = [(ts, level, text, time.time())] + self.event_log[:499]
 
     # ------------------------------------------------------------------ #
     # Formatação para o .kv
@@ -442,6 +443,14 @@ class KivyUI(App):
         if on and not (self.motor_sel_fb or self.motor_sel_cmd):
             self.log_event("Selecione o motor (verde ou azul) antes de ligar", "aviso")
             return
+        if on and self.driver_cmd and self.driver_cmd != self.driver_fb:
+            # a Application liga a partida que o CLP CONFIRMOU (indica_driver); se ainda não
+            # confirmou a troca, o LIGAR iria para a partida antiga
+            self.log_event("Aguardando o CLP confirmar a partida selecionada", "aviso")
+            return
+        if on and self.auto_state == "FAULT":
+            self.log_event("Automático em FALHA: reconheça a falha antes de comandar", "aviso")
+            return
         if on and not self.driver_fb and not self.driver_cmd:
             self.log_event("Selecione o tipo de partida antes de ligar", "aviso")
             return
@@ -585,7 +594,16 @@ class KivyUI(App):
             self.p_min, self.p_max = pmin, pmax
             self.log_event(f"Faixa de operação: {pmin:.2f} a {pmax:.2f} kgf/cm²")
 
+    def recover_fault(self):
+        """Reconhece a falha do automático (FAULT -> DISABLED). Sem isso, o modo manual
+        fica travado depois de qualquer falha (pressostato ou comunicação)."""
+        if self._app("recover_fault"):
+            self.log_event("Solicitado: reconhecer falha do controle automático")
+
     def toggle_auto(self):
+        if self.auto_state == "FAULT":
+            self.recover_fault()
+            return
         if not self.auto_enabled and self._blocked():
             return
         want = not self.auto_enabled
@@ -704,7 +722,16 @@ class KivyUI(App):
         series = [(p[0].timestamp(), p[1]) for p in pts]
         ids.h_chart.title = f"{info.label} — {info.desc}"
         ids.h_chart.unit = info.unit
-        ids.h_chart.set_data([(info.label, series)], t0=t0.timestamp(), t1=t1.timestamp(), relative=False)
+        # eventos/comandos da sessão dentro do intervalo: numerados no gráfico e na lista ao lado
+        a_, b_ = t0.timestamp(), t1.timestamp()
+        evs = sorted((e for e in self.event_log if len(e) > 3 and a_ <= e[3] <= b_), key=lambda e: e[3])
+        markers = [(e[3], e[1], str(i + 1)) for i, e in enumerate(evs)]
+        ids.h_chart.set_data([(info.label, series)], t0=a_, t1=b_, relative=False, markers=markers)
+        ids.h_events.data = [{"text": f"{i + 1}.  {datetime.fromtimestamp(e[3]):%d/%m %H:%M:%S}  {e[2]}",
+                              "color": self.ev_color(e[1]), "bold": e[1] == "alarme"}
+                             for i, e in enumerate(evs)]
+        ids.h_events_title.text = (f"EVENTOS NO PERÍODO ({len(evs)})" if evs
+                                   else "EVENTOS NO PERÍODO (nenhum nesta sessão)")
         if pts:
             vs = [p[1] for p in pts]
             ids.h_status.text = (f"{len(pts)} registros  ·  mín {min(vs):.{info.decimals}f}  ·  "

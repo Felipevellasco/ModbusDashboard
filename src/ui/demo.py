@@ -128,6 +128,11 @@ class FakeApplication:
                 self.auto = "ON" if self.running else "OFF"
                 self.t_change = 0.0   # não segura pelo tempo mínimo na entrada
 
+    def recover_fault(self):
+        with self._lock:
+            if self.auto == "FAULT":
+                self.auto = "DISABLED"
+
     def set_pressure_limits(self, pmin, pmax):
         self.p_min, self.p_max = pmin, pmax
 
@@ -163,6 +168,9 @@ class FakeApplication:
             if now - t > 0.6:
                 self.valves[n] = want
                 del self.valve_cmd[n]
+        # pressostato atuado com o automático ligado -> FAULT (desliga o compressor)
+        if (self.pressostato or self.p > self.p_max + 1.5) and self.auto in ("OFF", "ON"):
+            self.auto, self.motor_cmd, self.motor_cmd_t = "FAULT", False, now
         # automático por faixa de pressão (histerese + tempos mínimos)
         t_rest = 0.0
         if self.auto != "DISABLED":
@@ -200,7 +208,7 @@ class FakeApplication:
         self.p = max(0.0, self.p + (fill - out) * dt)
         self.temp += ((60 if self.running else 30) - self.temp) * 0.004 * dt
         load = self.rpm / 1750
-        i = 0.8 + 3.2 * load * (0.6 + 0.06 * self.p)
+        i = 0.15 + 3.2 * load * (0.6 + 0.06 * self.p)   # ~0,15 A parado (CLP, sensores)
         pw = 220 * math.sqrt(3) * i * 0.82
         self.energy += pw * dt / 3.6e6
 

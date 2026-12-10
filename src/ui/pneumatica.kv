@@ -135,7 +135,7 @@
                 font_size: '12sp'
                 size_hint: None, None
                 size: dp(140), dp(16)
-                pos_hint: {'center_x': 0.12, 'center_y': 0.305}
+                pos_hint: {'center_x': 0.12, 'center_y': 0.29}
             ValueBox:
                 tag: 'encoder'
                 size_hint: None, None
@@ -422,7 +422,8 @@
                 size_hint_y: None
                 height: dp(40)
             Btn:
-                text: 'DESATIVAR AUTOMÁTICO' if app.auto_enabled else 'ATIVAR AUTOMÁTICO'
+                text: 'RECONHECER FALHA' if app.auto_state == 'FAULT' else ('DESATIVAR AUTOMÁTICO' if app.auto_enabled else 'ATIVAR AUTOMÁTICO')
+                color: T.ALARM if app.auto_state == 'FAULT' else T.TEXT
                 disabled: (not app.can_command) and not app.auto_enabled
                 size_hint_y: None
                 height: dp(40)
@@ -469,11 +470,6 @@
                 group: 'csub'
                 state: 'down' if csm.current == 'rede' else 'normal'
                 on_release: csm.current = 'rede'
-            TBtn:
-                text: 'EVENTOS'
-                group: 'csub'
-                state: 'down' if csm.current == 'ev' else 'normal'
-                on_release: csm.current = 'ev'
         ScreenManager:
             id: csm
             transition: NoTransition()
@@ -606,6 +602,11 @@
                                 step: 1
                                 value: app.ramp_range[0]
                         Txt:
+                            text: 'Valor lido no CLP: acel. %s · desacel. %s' % (app.fv('ats48_acc', app.values, app.stale), app.fv('ats48_dcc', app.values, app.stale))
+                            bold: True
+                            size_hint_y: None
+                            height: dp(20)
+                        Txt:
                             text: 'Faixa da planilha do CLP: %d a %d s' % app.ramp_range
                             color: T.TEXT_SOFT
                             font_size: '12sp'
@@ -629,6 +630,11 @@
                                 max: app.freq_range[1]
                                 step: 0.5
                                 value: app.freq_range[1]
+                        Txt:
+                            text: 'Valor lido no CLP: %s' % app.fv('atv31_velocidade', app.values, app.stale)
+                            bold: True
+                            size_hint_y: None
+                            height: dp(20)
                         Txt:
                             text: 'Faixa: %g a %g Hz · só com partida por inversor' % app.freq_range
                             color: T.TEXT_SOFT
@@ -732,21 +738,6 @@
                         ValueBox:
                             tag: 'energia_ativa'
                     Widget:
-            # ---------------- EVENTOS ----------------
-            Screen:
-                name: 'ev'
-                Panel:
-                    H:
-                        text: 'EVENTOS E COMANDOS (mais recente primeiro)'
-                    RecycleView:
-                        viewclass: 'EvLabel'
-                        data: [{'text': '%s  %s' % (e[0], e[2]), 'color': app.ev_color(e[1]), 'bold': e[1] == 'alarme'} for e in app.event_log]
-                        RecycleBoxLayout:
-                            orientation: 'vertical'
-                            default_size_hint: 1, None
-                            default_size: None, dp(20)
-                            size_hint_y: None
-                            height: self.minimum_height
 
 <GroupRow@BoxLayout>:
     size_hint_y: None
@@ -873,7 +864,7 @@
                 on_release: app.history_query(h_var.text, h_start.text, h_end.text)
         Txt:
             id: h_status
-            text: 'Escolha variável e intervalo e clique em CONSULTAR.'
+            text: 'Escolha variável e intervalo e clique em CONSULTAR. Os eventos do período aparecem numerados no gráfico e na lista.'
             size_hint_y: None
             height: dp(22)
             bold: True
@@ -882,20 +873,37 @@
             TrendChart:
                 id: h_chart
                 title: 'Histórico'
-            Panel:
-                size_hint_x: 0.38
-                H:
-                    id: h_table_title
-                    text: 'Data/hora    valor'
-                RecycleView:
-                    id: h_table
-                    viewclass: 'EvLabel'
-                    RecycleBoxLayout:
-                        orientation: 'vertical'
-                        default_size_hint: 1, None
-                        default_size: None, dp(18)
-                        size_hint_y: None
-                        height: self.minimum_height
+            BoxLayout:
+                orientation: 'vertical'
+                size_hint_x: 0.42
+                spacing: dp(6)
+                Panel:
+                    size_hint_y: 0.55
+                    H:
+                        id: h_events_title
+                        text: 'EVENTOS NO PERÍODO'
+                    RecycleView:
+                        id: h_events
+                        viewclass: 'EvLabel'
+                        RecycleBoxLayout:
+                            orientation: 'vertical'
+                            default_size_hint: 1, None
+                            default_size: None, dp(18)
+                            size_hint_y: None
+                            height: self.minimum_height
+                Panel:
+                    H:
+                        id: h_table_title
+                        text: 'Data/hora    valor'
+                    RecycleView:
+                        id: h_table
+                        viewclass: 'EvLabel'
+                        RecycleBoxLayout:
+                            orientation: 'vertical'
+                            default_size_hint: 1, None
+                            default_size: None, dp(18)
+                            size_hint_y: None
+                            height: self.minimum_height
 
 # ====================================================================== #
 # 5) CONEXÃO
@@ -1016,13 +1024,13 @@ BoxLayout:
         Txt:
             text: 'COMPRESSOR E SISTEMA PNEUMÁTICO'
             bold: True
-            font_size: '16sp'
+            font_size: '15sp'
             size_hint_x: 0.30
         Label:
             text: 'AMBIENTE: %s' % app.env
             bold: True
             color: T.TEXT
-            size_hint_x: 0.16
+            size_hint_x: 0.14
             canvas.before:
                 Color:
                     rgba: T.EQUIP_OFF
@@ -1033,11 +1041,16 @@ BoxLayout:
                     rgba: T.BORDER
                 Line:
                     rectangle: (*self.pos, *self.size)
-        Label:
+        Button:
+            # clicar no estado da comunicação também abre a tela de conexão
+            background_normal: ''
+            background_down: ''
+            background_color: 0, 0, 0, 0
+            on_release: sm.current = 'conn'
             text: ('COMUNICAÇÃO OK' if app.comm_state == 'CONECTADO' and not app.stale else ('! ' if app.comm_state == 'FALHA' else '? ') + app.comm_state + (' / DESATUALIZADO' if app.comm_state == 'CONECTADO' else '')) + '  ·  %s:%d' % (app.host, app.port)
             bold: True
             color: T.TEXT if app.comm_state == 'CONECTADO' and not app.stale else (T.ALARM if app.comm_state == 'FALHA' else T.STALE)
-            size_hint_x: 0.34
+            size_hint_x: 0.30
             canvas.before:
                 Color:
                     rgba: T.EQUIP_OFF
@@ -1049,10 +1062,16 @@ BoxLayout:
                 Line:
                     rectangle: (*self.pos, *self.size)
                     width: 1 if app.comm_state == 'CONECTADO' and not app.stale else 2
+        TBtn:
+            text: 'CONEXÃO'
+            allow_no_selection: True
+            state: 'down' if sm.current == 'conn' else 'normal'
+            size_hint_x: 0.10
+            on_release: sm.current = 'conn' if sm.current != 'conn' else 'op'
         Txt:
             text: 'Última leitura: %s' % app.last_update_txt
             halign: 'right'
-            size_hint_x: 0.20
+            size_hint_x: 0.16
 
     # ---- faixa de alarmes (só aparece quando há anormalidade) ----
     Label:
@@ -1099,11 +1118,6 @@ BoxLayout:
             group: 'nav'
             state: 'down' if sm.current == 'hist' else 'normal'
             on_release: sm.current = 'hist'
-        TBtn:
-            text: 'CONEXÃO'
-            group: 'nav'
-            state: 'down' if sm.current == 'conn' else 'normal'
-            on_release: sm.current = 'conn'
 
     ScreenManager:
         id: sm

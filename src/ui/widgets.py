@@ -495,6 +495,7 @@ class TrendChart(Widget):
     def __init__(self, **kw):
         super().__init__(**kw)
         self.series, self.limits, self.band = [], [], []
+        self.markers = []
         self.t0 = self.t1 = None
         self.relative = False
         self.band_label = ""
@@ -502,9 +503,11 @@ class TrendChart(Widget):
         self.bind(pos=self._trig, size=self._trig, stale=self._trig)
 
     def set_data(self, series, limits=(), band=(), t0=None, t1=None, relative=False,
-                 band_label=""):
+                 band_label="", markers=()):
+        """markers: [(t_epoch, nivel, rótulo), ...] -> linhas verticais (eventos/comandos)."""
         self.series, self.limits, self.band = list(series), list(limits), list(band)
         self.t0, self.t1, self.relative, self.band_label = t0, t1, relative, band_label
+        self.markers = list(markers)
         self._trig()
 
     def redraw(self, *_):
@@ -584,6 +587,15 @@ class TrendChart(Widget):
                     Color(*T.LIMIT_LINE)
                     Line(points=[x0, yy, x0 + W, yy], width=1.3, dash_length=6, dash_offset=4)
                 _blit(c, _text(lab, 11, True, T.LIMIT_LINE), x0 + W - 4, yy + 8, "right")
+        # eventos/comandos: linha vertical tracejada + número (igual ao da lista de eventos)
+        for t, nivel, rot in self.markers:
+            if t0 <= t <= t1:
+                xx = X(t)
+                col = T.ALARM if nivel == "alarme" else (T.WARN if nivel == "aviso" else T.INFO)
+                with c:
+                    Color(*col)
+                    Line(points=[xx, y0, xx, y0 + H], width=1, dash_length=4, dash_offset=3)
+                _blit(c, _text(rot, 10, True, col), xx + 2, y0 + H - 8, "left")
         # séries
         legend_x = self.x + 8 + ttex.size[0] + 24
         for i, (name, pts) in enumerate(self.series):
